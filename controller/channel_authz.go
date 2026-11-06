@@ -88,6 +88,9 @@ var channelReadOnlyFields = map[string]struct{}{
 	"balance":              {},
 	"balance_updated_time": {},
 	"used_quota":           {},
+	// 生效时间段的两项是服务端按当前时间派生的展示字段，不落库。
+	"active_time_inactive": {},
+	"active_time_window":   {},
 }
 
 func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]any) {
@@ -108,6 +111,12 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 	}
 	if _, ok := requestData["used_quota"]; ok {
 		channel.UsedQuota = 0
+	}
+	if _, ok := requestData["active_time_inactive"]; ok {
+		channel.ActiveTimeInactive = false
+	}
+	if _, ok := requestData["active_time_window"]; ok {
+		channel.ActiveTimeWindowText = ""
 	}
 }
 
