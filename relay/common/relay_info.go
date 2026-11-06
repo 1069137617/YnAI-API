@@ -1008,6 +1008,15 @@ func (info *RelayInfo) HasSendResponse() bool {
 	return info.FirstResponseTime.After(info.StartTime)
 }
 
+// ElapsedMs 返回请求从进入到当前的毫秒耗时；StartTime 缺失时返回 0，
+// 避免把零值时间当成 1970 年算出天文数字。
+func (info *RelayInfo) ElapsedMs() int64 {
+	if info == nil || info.StartTime.IsZero() {
+		return 0
+	}
+	return time.Since(info.StartTime).Milliseconds()
+}
+
 type OriginTaskRef struct {
 	TaskID         string
 	UpstreamTaskID string

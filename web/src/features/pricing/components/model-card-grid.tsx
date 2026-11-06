@@ -77,6 +77,7 @@ export const ModelCardGrid = memo(function ModelCardGrid(
       perfQuery.data?.data?.recent_success_series ?? {}
     )) {
       map.set(name, {
+        avg_ttft_ms: Number.NaN,
         avg_latency_ms: Number.NaN,
         avg_tps: Number.NaN,
         success_rate: Number.NaN,

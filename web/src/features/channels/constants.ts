@@ -365,6 +365,11 @@ export const ERROR_MESSAGES = {
     'HTTP/2 connection shards must be between 1 and 8',
   INVALID_HTTP1_WITH_SHARDS:
     'HTTP/2 connection shards must be 1 when HTTP/1.1 is selected',
+  INVALID_ACTIVE_TIME: 'Active time must use the HH:MM format',
+  ACTIVE_TIME_REQUIRED:
+    'Both start and end time are required when the active time window is on',
+  INVALID_ACTIVE_TIME_RANGE:
+    'End time must be later than start time; a window cannot cross midnight',
   CREATE_FAILED: 'Failed to create channel',
   UPDATE_FAILED: 'Failed to update channel',
   DELETE_FAILED: 'Failed to delete channel',

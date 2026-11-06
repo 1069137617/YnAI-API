@@ -26,11 +26,13 @@ import {
   AlertCircle,
   ChevronDown,
   ClipboardPaste,
+  Clock,
   Loader2,
   Server,
   Sparkles,
   Trash2,
   Copy,
+  FileArchive,
   FileText,
   Eraser,
   Eye,
@@ -302,7 +304,12 @@ const SENSITIVE_FORM_FIELDS = [
   'http_protocol',
   'http2_connection_shards',
   'tls_insecure_skip_verify',
+  'active_time_enabled',
+  'active_time_start',
+  'active_time_end',
+  'active_time_retry_fallback',
   'pass_through_body_enabled',
+  'request_gzip',
   'responses_websocket_enabled',
   'system_prompt',
   'system_prompt_override',
@@ -3115,6 +3122,158 @@ export function ChannelMutateDrawer({
     </div>
   )
 
+  const upstreamRequestGzipFields = (
+    <div
+      role='group'
+      aria-label={t('Upstream Request gzip')}
+      className={channelConfigurationBlockClassName(
+        configuration.blocks.upstreamRequestGzip,
+        'flex flex-col gap-4'
+      )}
+    >
+      <CardHeading
+        title={t('Upstream Request gzip')}
+        status={configuration.blocks.upstreamRequestGzip}
+        icon={<FileArchive className='h-4 w-4' />}
+        iconTone='info'
+      />
+      <fieldset disabled={sensitiveLocked} className='disabled:opacity-60'>
+        <div className='divide-border space-y-0 divide-y border-y'>
+          <FormField
+            control={form.control}
+            name='request_gzip'
+            render={({ field }) => (
+              <FormItem className='flex items-center justify-between gap-3 px-4 py-3'>
+                <div className='space-y-0.5'>
+                  <FormLabel className='text-sm'>
+                    {t('Compress upstream request body')}
+                  </FormLabel>
+                  <FormDescription>
+                    {t(
+                      'Send the request body with Content-Encoding: gzip; if the upstream rejects compression, retry once in plain text and skip gzip for this channel for a while'
+                    )}
+                  </FormDescription>
+                </div>
+                <FormControl>
+                  <Switch
+                    disabled={sensitiveLocked}
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                </FormControl>
+              </FormItem>
+            )}
+          />
+        </div>
+      </fieldset>
+    </div>
+  )
+
+  const activeTimeFields = (
+    <div
+      role='group'
+      aria-label={t('Channel Active Time')}
+      className={channelConfigurationBlockClassName(
+        configuration.blocks.activeTime,
+        'space-y-4'
+      )}
+    >
+      <CardHeading
+        title={t('Channel Active Time')}
+        status={configuration.blocks.activeTime}
+        icon={<Clock className='h-4 w-4' />}
+        iconTone='info'
+      />
+      <fieldset
+        disabled={sensitiveLocked}
+        className='space-y-4 disabled:opacity-60'
+      >
+        <FormField
+          control={form.control}
+          name='active_time_enabled'
+          render={({ field }) => (
+            <FormItem className='flex items-center justify-between gap-3'>
+              <div className='space-y-0.5'>
+                <FormLabel className='text-sm'>
+                  {t('Limit to a daily time window')}
+                </FormLabel>
+                <FormDescription>
+                  {t(
+                    'When on, this channel only serves requests between the start and end time every day. Times use the server timezone and cannot cross midnight.'
+                  )}
+                </FormDescription>
+              </div>
+              <FormControl>
+                <Switch
+                  disabled={sensitiveLocked}
+                  checked={field.value === true}
+                  onCheckedChange={field.onChange}
+                />
+              </FormControl>
+            </FormItem>
+          )}
+        />
+        {formValues.active_time_enabled === true && (
+          <>
+            <div className='grid gap-4 sm:grid-cols-2'>
+              <FormField
+                control={form.control}
+                name='active_time_start'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Start Time')}</FormLabel>
+                    <FormControl>
+                      <Input type='time' {...field} value={field.value || ''} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name='active_time_end'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('End Time')}</FormLabel>
+                    <FormControl>
+                      <Input type='time' {...field} value={field.value || ''} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+            <FormField
+              control={form.control}
+              name='active_time_retry_fallback'
+              render={({ field }) => (
+                <FormItem className='flex items-center justify-between gap-3'>
+                  <div className='space-y-0.5'>
+                    <FormLabel className='text-sm'>
+                      {t('Allow retry fallback outside the window')}
+                    </FormLabel>
+                    <FormDescription>
+                      {t(
+                        'When on, this channel can still be picked while retrying after other channels fail. First attempts, session bindings and direct group calls still skip it.'
+                      )}
+                    </FormDescription>
+                  </div>
+                  <FormControl>
+                    <Switch
+                      disabled={sensitiveLocked}
+                      checked={field.value === true}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+          </>
+        )}
+      </fieldset>
+    </div>
+  )
+
   const modelsSection = (
     <div className='scroll-mt-4'>
       <ChannelModelsSection>
@@ -4764,6 +4923,7 @@ export function ChannelMutateDrawer({
               </fieldset>
             </div>
             {fieldPassthroughFields}
+            {upstreamRequestGzipFields}
           </>
         }
         other={
@@ -4793,6 +4953,7 @@ export function ChannelMutateDrawer({
               </fieldset>
             </div>
             {upstreamModelDetectionFields}
+            {activeTimeFields}
             {notesFields}
           </>
         }

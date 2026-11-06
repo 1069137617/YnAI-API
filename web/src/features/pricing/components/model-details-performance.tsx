@@ -168,7 +168,7 @@ export function ModelDetailsPerformance(props: { model: PricingModel }) {
   }
 
   const avgTps = summary?.avg_tps ?? 0
-  const avgLatency = summary?.avg_latency_ms ?? 0
+  const avgLatency = summary?.avg_ttft_ms ?? 0
   const successRate = summary?.success_rate ?? Number.NaN
   const incidentCount = uptimeSeries.reduce((s, p) => s + p.incidents, 0)
 
@@ -177,13 +177,13 @@ export function ModelDetailsPerformance(props: { model: PricingModel }) {
       <div className='grid grid-cols-1 gap-2 sm:grid-cols-3'>
         <StatCard
           icon={Timer}
-          label='TPS'
+          label={t('Average TPS')}
           value={formatThroughput(avgTps)}
           hint={t('Sustained tokens per second')}
         />
         <StatCard
           icon={Timer}
-          label={t('Average latency')}
+          label={t('Average TTFT')}
           value={formatLatency(avgLatency)}
         />
         <StatCard
@@ -223,7 +223,7 @@ export function ModelDetailsPerformance(props: { model: PricingModel }) {
             },
             {
               id: 'tps',
-              header: 'TPS',
+              header: t('Average TPS'),
               className: tableStyles.compactHeaderCellRight,
               cellClassName: tableStyles.compactNumericCell,
               cell: (perf) => formatThroughput(perf.avg_tps),

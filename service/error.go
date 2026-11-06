@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -84,6 +85,56 @@ func ClaudeErrorWrapperLocal(err error, code string, statusCode int) *dto.Claude
 	return claudeErr
 }
 
+// sseUpstreamError 是上游在错误响应尾部以 SSE 事件下发的错误内容。
+type sseUpstreamError struct {
+	Message string
+	Type    string
+	Code    string
+	// Transient 表示错误体自己声明了这是上游瞬时故障（可直接重试）。
+	Transient bool
+}
+
+// parseSSEErrorPayload 提取响应体中最后一条 `data:` 事件里的错误对象。
+// 只在整段 JSON 解析失败时兜底使用，避免把正常的 JSON 错误误判成 SSE 事件。
+// reason 在失败时说明卡在哪一步，便于线上排查（正常失败不产生日志噪声）。
+func parseSSEErrorPayload(body []byte) (payload sseUpstreamError, reason string, ok bool) {
+	idx := bytes.LastIndex(body, []byte("data:"))
+	if idx < 0 {
+		return payload, "no_data_segment", false
+	}
+	raw := bytes.TrimSpace(body[idx+len("data:"):])
+	if len(raw) == 0 {
+		return payload, "empty_tail", false
+	}
+	if raw[0] != '{' {
+		return payload, "tail_not_object", false
+	}
+	var envelope struct {
+		Error struct {
+			Message    string `json:"message"`
+			Type       string `json:"type"`
+			Code       string `json:"code"`
+			RetryAfter *int   `json:"retry_after"`
+		} `json:"error"`
+	}
+	if err := common.Unmarshal(raw, &envelope); err != nil {
+		return payload, "tail_unmarshal_failed: " + err.Error(), false
+	}
+	if envelope.Error.Message == "" {
+		return payload, "tail_without_message", false
+	}
+	transient := envelope.Error.RetryAfter != nil ||
+		strings.EqualFold(envelope.Error.Type, "upstream_timeout") ||
+		strings.EqualFold(envelope.Error.Code, "first_content_timeout") ||
+		strings.Contains(envelope.Error.Message, "可直接重试")
+	return sseUpstreamError{
+		Message:   envelope.Error.Message,
+		Type:      envelope.Error.Type,
+		Code:      envelope.Error.Code,
+		Transient: transient,
+	}, "", true
+}
+
 func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFail bool) (newApiErr *types.NewAPIError) {
 	newApiErr = types.InitOpenAIError(types.ErrorCodeBadResponseStatusCode, resp.StatusCode)
 
@@ -104,6 +155,29 @@ func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFai
 
 	err = common.Unmarshal(responseBody, &errResponse)
 	if err != nil {
+		// 部分上游把标准错误头和 SSE 错误事件拼在同一个响应体里
+		// （形如 `{"error":{...}}data: {"error":{...}}`），整段解析必然失败，
+		// 真实原因会被吞成没有信息量的 openai_error。这里取出末尾 data: 后的 JSON
+		// 再解析一次，同时识别“上游瞬时故障、可直接重试”的语义。
+		if sseErr, reason, ok := parseSSEErrorPayload(responseBody); ok {
+			opts := make([]types.NewAPIErrorOptions, 0, 1)
+			if sseErr.Transient {
+				opts = append(opts, types.ErrOptionWithForceRetry())
+			}
+			newApiErr = types.WithOpenAIError(types.OpenAIError{
+				Message: sseErr.Message,
+				Type:    sseErr.Type,
+				Code:    sseErr.Code,
+			}, resp.StatusCode, opts...)
+			logger.LogError(ctx, common.LogText("bad response status code %d, SSE error: %s", resp.StatusCode, sseErr.Message))
+			if showBodyWhenFail {
+				newApiErr.Err = buildErrWithBody(sseErr.Message)
+			}
+			return
+		} else if reason != "no_data_segment" {
+			// 报文里确实有 data: 段却没能解析，记录原因，避免再次无据可查。
+			logger.LogError(ctx, common.LogText("bad response status code %d, unparsed SSE tail: %s", resp.StatusCode, reason))
+		}
 		if showBodyWhenFail {
 			newApiErr.Err = buildErrWithBody("")
 		} else {

@@ -217,6 +217,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if newAPIError == nil {
 			service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)
 			relayInfo.LastError = nil
+			if retryParam.GetRetry() > 0 {
+				// 失败换渠道后成功：立刻把会话粘性迁移到成功的渠道。
+				service.MigrateChannelAffinity(c, channel.Id)
+			}
 			return
 		}
 
@@ -225,11 +229,13 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
-		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo)
+		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo, decision.Action != "retry")
 
 		if decision.Action != "retry" {
 			break
 		}
+		// 在总重试预算内，允许先在同一渠道上多试几次，用完后才换渠道。
+		retryParam.PrepareNextAttempt(channel.Id, true, common.SameChannelRetryTimes)
 	}
 
 	useChannel := c.GetStringSlice("use_channel")
@@ -311,6 +317,28 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 		service.RequestPolicy(c).BeginAttempt(channel, info.UsingGroup)
 		return channel, nil
 	}
+	if pinnedID := retryParam.PinnedChannelID(); pinnedID != 0 {
+		// 同渠道重试：直接复用上一轮的渠道，不走优先级选择。
+		if pinned, pinnedErr := model.CacheGetChannel(pinnedID); pinnedErr == nil && pinned != nil &&
+			pinned.Status == common.ChannelStatusEnabled {
+			group := retryParam.GetSelectGroup()
+			if group == "" {
+				// 首轮由分发中间件选中，没有经过这里的选渠道流程，分组取上下文。
+				group = common.GetContextKeyString(c, constant.ContextKeyAutoGroup)
+			}
+			if group == "" {
+				group = retryParam.TokenGroup
+			}
+			info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
+			service.RequestPolicy(c).BeginAttempt(pinned, group)
+			if newAPIError := middleware.SetupContextForSelectedChannel(c, pinned, info.OriginModelName); newAPIError != nil {
+				return nil, newAPIError
+			}
+			return pinned, nil
+		}
+		// 渠道已不可用（例如上一轮失败后被自动禁用），退回正常选择。
+		retryParam.ClearPinnedChannel()
+	}
 	channel, selectGroup, err := service.CacheGetRandomSatisfiedChannel(retryParam)
 	if err != nil {
 		return nil, types.NewError(errors.New(i18n.T(c, i18n.MsgRelayRetryGetChannelFailed, map[string]any{"Group": selectGroup, "Model": info.OriginModelName, "Error": err.Error()})), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
@@ -321,6 +349,7 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 
 	info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
 
+	retryParam.SetSelectGroup(selectGroup)
 	service.RequestPolicy(c).BeginAttempt(channel, selectGroup)
 	newAPIError := middleware.SetupContextForSelectedChannel(c, channel, info.OriginModelName)
 	if newAPIError != nil {
@@ -329,8 +358,8 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 	return channel, nil
 }
 
-func processChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo) {
-	service.ProcessChannelError(c, channelError, err, relayInfo)
+func processChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo, recordErrorLog bool) {
+	service.ProcessChannelError(c, channelError, err, relayInfo, recordErrorLog)
 }
 
 func RelayMidjourney(c *gin.Context) {
@@ -600,7 +629,8 @@ func executeTaskSubmissionWith(
 				*types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey,
 					common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()),
 				taskAPIError,
-				relayInfo)
+				relayInfo,
+				decision.Action != "retry")
 		}
 
 		willRetry := decision.Action == "retry"

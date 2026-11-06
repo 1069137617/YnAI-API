@@ -22,6 +22,7 @@ import { toIntlLocale } from '@/i18n/languages'
 
 import { flattenBinary } from './display'
 import { compileBillingExpression } from './parser'
+import { splitExpressionAtTopLevel } from './structure'
 import { TIME_FUNCTIONS, type ExpressionNode, type TimeFunction } from './types'
 
 type Translate = (key: string, options?: TOptions) => string
@@ -239,6 +240,74 @@ function describeBillingCondition(
   }
 }
 
+/**
+ * 先按 AST 描述；失败时处理两类常见但整体解析不了的条件：
+ * - `!(A && B ...)`：对整体取反，拆分后统一加“以外”前缀；
+ * - 多个时段相乘、单个函数出现两段不相交区间（如 09–12 与 14–18），
+ *   按顶层 && 拆开分别描述。否则界面会回退成 `weekday(...) < 6`
+ *   这类原始表达式，其中 < 6 很容易被误读成“周一到周六”。
+ */
+function describeWithFallback(
+  source: string,
+  t: Translate,
+  locale: string
+): Description | null {
+  const compiled = compileBillingExpression(source)
+  if (compiled.status !== 'ready') return null
+  const direct = describeBillingCondition(compiled.ast, t, locale)
+  if (direct) return direct
+
+  const trimmed = source.trim()
+  if (trimmed.startsWith('!(') && trimmed.endsWith(')')) {
+    const inner = describeWithFallback(trimmed.slice(2, -1), t, locale)
+    if (!inner) return null
+    return {
+      ...inner,
+      text: t('Outside these times: {{condition}}', { condition: inner.text }),
+      kind: 'combined',
+    }
+  }
+  return describeConjunctionParts(source, t, locale)
+}
+
+function describeConjunctionParts(
+  source: string,
+  t: Translate,
+  locale: string
+): Description | null {
+  const parts = splitExpressionAtTopLevel(source, '&&')
+  if (parts.length < 2) return null
+  const descriptions: Description[] = []
+  for (const part of parts) {
+    const description = describeWithFallback(part, t, locale)
+    if (!description) return null
+    descriptions.push(description)
+  }
+  const zones = [...new Set(descriptions.map((item) => item.timezone).filter(Boolean))]
+  if (zones.length > 1) return null
+
+  const entries = descriptions.map((item) => {
+    const match = item.text.match(/^(.*\S)\s+(\d{2}:\d{2}\D{1,3}\d{2}:\d{2})$/)
+    return match
+      ? { calendar: match[1], clock: match[2], text: item.text }
+      : { calendar: '', clock: '', text: item.text }
+  })
+  const sharedCalendar = entries.every(
+    (entry) => entry.calendar === entries[0].calendar
+  )
+  const text =
+    sharedCalendar && entries[0].calendar
+      ? `${entries[0].calendar} ${entries.map((entry) => entry.clock).join(' / ')}`
+      : entries.map((entry) => entry.text).join(' / ')
+  return {
+    text,
+    kind: descriptions.every((item) => item.kind === 'clock')
+      ? 'clock'
+      : 'combined',
+    timezone: zones[0] ?? '',
+  }
+}
+
 /** Presentation only. Unknown conditions retain their source; this never changes tier selection. */
 export function formatBillingCondition(
   source: string,
@@ -251,11 +320,7 @@ export function formatBillingCondition(
     // The returned value is rendered as React text, never as HTML.
     const translate: Translate = (key, options) =>
       t(key, { ...options, interpolation: { escapeValue: false } })
-    const description = describeBillingCondition(
-      compiled.ast,
-      translate,
-      locale
-    )
+    const description = describeWithFallback(source, translate, locale)
     if (!description) return null
     if (!description.timezone) return description.text
     return translate('{{condition}} ({{timezone}})', {

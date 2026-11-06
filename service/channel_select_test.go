@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/gin-gonic/gin"
@@ -182,4 +183,78 @@ func TestSharedType61IdentityFilterContainsAllCandidateKeys(t *testing.T) {
 	assert.Equal(t, "alpha", filters[0].TaskPluginKey)
 	assert.Equal(t, []string{"alpha", "beta"}, filters[0].TaskPluginKeys)
 	assert.Empty(t, filters[0].TaskPluginChannelTypes)
+}
+
+func TestSameChannelRetryFreezesPriorityUntilQuotaRunsOut(t *testing.T) {
+	param := &RetryParam{Retry: common.GetPointer(0)}
+	require.Equal(t, 0, param.GetPriorityIndex())
+
+	// 第 1 次失败：预算 0→1，优先级冻结在 0，下一轮复用渠道 7。
+	param.PrepareNextAttempt(7, true, 2)
+	assert.Equal(t, 7, param.PinnedChannelID())
+	param.IncreaseRetry()
+	assert.Equal(t, 1, param.GetRetry())
+	assert.Equal(t, 0, param.GetPriorityIndex())
+
+	// 第 2 次失败：同渠道配额还剩 1 次，仍然复用渠道 7。
+	param.PrepareNextAttempt(7, true, 2)
+	assert.Equal(t, 7, param.PinnedChannelID())
+	param.IncreaseRetry()
+	assert.Equal(t, 2, param.GetRetry())
+	assert.Equal(t, 0, param.GetPriorityIndex())
+
+	// 第 3 次失败：同渠道重试已用满，换渠道并前进一个优先级层级。
+	param.PrepareNextAttempt(7, true, 2)
+	assert.Equal(t, 0, param.PinnedChannelID())
+	param.IncreaseRetry()
+	assert.Equal(t, 3, param.GetRetry())
+	assert.Equal(t, 1, param.GetPriorityIndex())
+
+	// 新渠道的同渠道计数重新开始。
+	param.PrepareNextAttempt(8, true, 2)
+	assert.Equal(t, 8, param.PinnedChannelID())
+	param.IncreaseRetry()
+	assert.Equal(t, 4, param.GetRetry())
+	assert.Equal(t, 1, param.GetPriorityIndex())
+}
+
+func TestSameChannelRetryDisabledKeepsLegacyBehavior(t *testing.T) {
+	param := &RetryParam{Retry: common.GetPointer(0)}
+	param.PrepareNextAttempt(7, true, 0)
+	assert.Equal(t, 0, param.PinnedChannelID())
+	param.IncreaseRetry()
+	assert.Equal(t, 1, param.GetRetry())
+	assert.Equal(t, 1, param.GetPriorityIndex(), "未启用同渠道重试时优先级与预算同步前进")
+}
+
+func TestSameChannelRetryNotPreparedWithoutRetryDecision(t *testing.T) {
+	param := &RetryParam{Retry: common.GetPointer(1)}
+	param.PrepareNextAttempt(7, false, 3)
+	assert.Equal(t, 0, param.PinnedChannelID())
+	assert.False(t, param.sameChannelRetry)
+	param.IncreaseRetry()
+	assert.Equal(t, 2, param.GetRetry())
+	assert.Equal(t, 2, param.GetPriorityIndex())
+}
+
+func TestPriorityIndexFollowsDirectlyAssignedRetry(t *testing.T) {
+	// 直接写 Retry 指针的旧调用点（测试夹具、WS relay）语义保持不变。
+	param := &RetryParam{Retry: common.GetPointer(3)}
+	assert.Equal(t, 3, param.GetPriorityIndex())
+}
+
+func TestSetRetryResetsPriorityAndSameChannelState(t *testing.T) {
+	param := &RetryParam{Retry: common.GetPointer(0)}
+	param.SetSelectGroup("default")
+	param.PrepareNextAttempt(7, true, 3)
+	param.IncreaseRetry()
+	require.Equal(t, 0, param.GetPriorityIndex())
+
+	// 自动分组切换会重置预算，此时优先级与同渠道状态一并归零。
+	param.SetRetry(0)
+	assert.Equal(t, 0, param.GetRetry())
+	assert.Equal(t, 0, param.GetPriorityIndex())
+	assert.Equal(t, 0, param.PinnedChannelID())
+	assert.False(t, param.sameChannelRetry)
+	assert.Equal(t, "default", param.GetSelectGroup(), "分组记录不随预算重置")
 }

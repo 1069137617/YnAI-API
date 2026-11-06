@@ -326,6 +326,16 @@ func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 		return nil, fmt.Errorf("get request url failed: %w", err)
 	}
 	logger.LogDebug(c, "fullRequestURL: %s", common.SanitizeURLForLog(fullRequestURL))
+	// 上游请求体自动 gzip：渠道开了 request_gzip 先压后发，上游不认时下面
+	// 会用明文重放一次并短暂关掉该渠道的压缩（见 request_gzip.go）。
+	var plainBody []byte
+	gzipped := false
+	if requestBody != nil && info != nil && info.ChannelSetting.RequestGzip {
+		requestBody, plainBody, gzipped, err = compressRequestBody(c, info, requestBody)
+		if err != nil {
+			return nil, err
+		}
+	}
 	req, err := http.NewRequest(c.Request.Method, fullRequestURL, requestBody)
 	if err != nil {
 		return nil, fmt.Errorf("new request failed: %w", err)
@@ -336,6 +346,11 @@ func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 	if err != nil {
 		return nil, fmt.Errorf("setup request header failed: %w", err)
 	}
+	if gzipped {
+		// NewRequest 已经从 *bytes.Reader 推出 ContentLength，这里只补编码声明；
+		// 放在 Header Override 之前，保证渠道级覆盖仍能改掉它。
+		req.Header.Set("Content-Encoding", "gzip")
+	}
 	// 在 SetupRequestHeader 之后应用 Header Override，确保用户设置优先级最高
 	// 这样可以覆盖默认的 Authorization header 设置
 	if err = ApplyHeaderOverride(info, c, req); err != nil {
@@ -344,6 +359,12 @@ func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 	resp, err := doRequest(c, req, info)
 	if err != nil {
 		return nil, fmt.Errorf("do request failed: %w", err)
+	}
+	if gzipped {
+		resp, err = retryWithoutGzip(c, req, resp, info, plainBody)
+		if err != nil {
+			return nil, fmt.Errorf("do request failed (gzip fallback): %w", err)
+		}
 	}
 	return resp, nil
 }

@@ -142,6 +142,11 @@ var PreConsumedQuota = 500
 
 var RetryTimes = 0
 
+// SameChannelRetryTimes 是失败后允许在同一渠道上继续重试的次数（不含首次）。
+// 这些重试计入 RetryTimes 的总预算，用完后才沿优先级换下一个渠道；0 表示
+// 保持旧行为，每次重试都换渠道。
+var SameChannelRetryTimes = 0
+
 //var RootUserEmail = ""
 
 var IsMasterNode bool

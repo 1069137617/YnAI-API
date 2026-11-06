@@ -151,6 +151,35 @@ var channelAffinitySetting = ChannelAffinitySetting{
 			IncludeRuleName:       true,
 			UserAgentInclude:      nil,
 		},
+		{
+			// 通用会话规则：放在最后，前面两条 CLI 规则优先（它们要附带透传头
+			// 与 strict 语义）。命中后按 key_sources 顺序取第一个非空值做会话键，
+			// 覆盖 OpenCode / ZCode / codex 等客户端的会话标识；只放会话级标识，
+			// 不取 x-request-id 这类每请求都变的头。
+			Name:       "generic session trace",
+			ModelRegex: []string{".*"},
+			PathRegex:  []string{"/v1/chat/completions", "/v1/responses", "/v1/messages"},
+			KeySources: []ChannelAffinityKeySource{
+				{Type: "request_header", Key: "x-opencode-session-id"},
+				{Type: "request_header", Key: "x-opencode-session"},
+				{Type: "request_header", Key: "x-session-id"},
+				{Type: "request_header", Key: "session_id"},
+				{Type: "request_header", Key: "thread_id"},
+				{Type: "gjson", Path: "prompt_cache_key"},
+				{Type: "gjson", Path: "metadata.user_id"},
+			},
+			ValueRegex:            "",
+			TTLSeconds:            0,
+			ParamOverrideTemplate: nil,
+			SkipRetryOnFailure:    false,
+			// 跟随全局会话模式（默认 prefer）：粘性优先，但仍允许失败换渠道重试。
+			SessionMode:       "inherit",
+			IncludeUsingGroup: true,
+			// 同一会话用不同模型时分别绑定，避免互相把对方拽到同一渠道。
+			IncludeModelName: true,
+			IncludeRuleName:  true,
+			UserAgentInclude: nil,
+		},
 	},
 }
 

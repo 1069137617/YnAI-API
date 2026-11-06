@@ -1,12 +1,19 @@
 package channel
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"io"
+	mathrand "math/rand"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -216,4 +223,123 @@ func TestToWebSocketURL(t *testing.T) {
 	} {
 		assert.Equal(t, want, toWebSocketURL(input), input)
 	}
+}
+
+func gzipTestInfo() *relaycommon.RelayInfo {
+	return &relaycommon.RelayInfo{
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelId:      28,
+			ChannelSetting: dto.ChannelSettings{RequestGzip: true},
+		},
+	}
+}
+
+func TestCompressRequestBodyGzipsJSON(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+
+	// 真实上下文里的 JSON 有大量重复键与中文，压缩比很稳定。
+	plain := bytes.Repeat([]byte(`{"role":"user","content":"请解释一下这个函数的作用，并给出调用示例。"},`), 200)
+	body, plainBytes, gzipped, err := compressRequestBody(ctx, gzipTestInfo(), bytes.NewReader(plain))
+	require.NoError(t, err)
+	require.True(t, gzipped)
+	require.Equal(t, plain, plainBytes, "明文要留一份给失败回退")
+
+	// 交给 http.NewRequest 后，ContentLength 与 GetBody 都要能被推出：自动
+	// 重试靠 GetBody 重发同一份压缩字节，缺了就会发空体。
+	req, err := http.NewRequest(http.MethodPost, "http://upstream.example/v1/chat/completions", body)
+	require.NoError(t, err)
+	require.NotNil(t, req.GetBody)
+	require.Greater(t, req.ContentLength, int64(0))
+	require.Less(t, req.ContentLength, int64(len(plain)))
+
+	replayed, err := req.GetBody()
+	require.NoError(t, err)
+	raw, err := io.ReadAll(replayed)
+	require.NoError(t, err)
+	reader, err := gzip.NewReader(bytes.NewReader(raw))
+	require.NoError(t, err)
+	decoded, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.Equal(t, plain, decoded)
+}
+
+func TestCompressRequestBodySkipsWhenDisabledOrSmallOrIncompressible(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+
+	info := gzipTestInfo()
+	info.ChannelSetting.RequestGzip = false
+	body := bytes.Repeat([]byte(`{"messages":[]}`), 500)
+	_, _, gzipped, err := compressRequestBody(ctx, info, bytes.NewReader(body))
+	require.NoError(t, err)
+	require.False(t, gzipped, "关掉开关就按原样发送")
+
+	small := []byte(`{"model":"gpt"}`)
+	_, _, gzipped, err = compressRequestBody(ctx, gzipTestInfo(), bytes.NewReader(small))
+	require.NoError(t, err)
+	require.False(t, gzipped)
+
+	// 不可压缩内容：压完更大就退回原文，避免只换来一次上游解压。
+	incompressible := make([]byte, 4096)
+	mathrand.New(mathrand.NewSource(1)).Read(incompressible)
+	_, _, gzipped, err = compressRequestBody(ctx, gzipTestInfo(), bytes.NewReader(incompressible))
+	require.NoError(t, err)
+	require.False(t, gzipped)
+}
+
+func TestCompressRequestBodyLeavesAlreadyEncodedBodyAlone(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	ctx.Request.Header.Set("Content-Encoding", "gzip")
+
+	plain := bytes.Repeat([]byte(`{"messages":[]}`), 500)
+	body, _, gzipped, err := compressRequestBody(ctx, gzipTestInfo(), bytes.NewReader(plain))
+	require.NoError(t, err)
+	require.False(t, gzipped)
+	raw, err := io.ReadAll(body)
+	require.NoError(t, err)
+	require.Equal(t, plain, raw)
+}
+
+func TestGzipRejectionDetection(t *testing.T) {
+	newResponse := func(status int, payload string) *http.Response {
+		return &http.Response{
+			StatusCode: status,
+			Body:       io.NopCloser(strings.NewReader(payload)),
+			Header:     make(http.Header),
+		}
+	}
+
+	// 上游把 gzip 字节当 JSON 解析时的典型报错。
+	require.True(t, looksLikeEncodingRejection(newResponse(http.StatusBadRequest,
+		`{"error":{"message":"invalid character '' looking for beginning of value"}}`)))
+	require.True(t, looksLikeEncodingRejection(newResponse(http.StatusUnsupportedMediaType, ``)))
+	// 普通业务错误不触发回退：否则每次 400 都要多打一次上游。
+	require.False(t, looksLikeEncodingRejection(newResponse(http.StatusBadRequest,
+		`{"error":{"message":"upstream account quota exhausted"}}`)))
+	require.False(t, looksLikeEncodingRejection(newResponse(http.StatusUnauthorized, ``)))
+
+	// 判定不能吃掉响应体：调用方之后还要读它。
+	resp := newResponse(http.StatusBadRequest, `{"error":{"message":"invalid character"}}`)
+	require.True(t, looksLikeEncodingRejection(resp))
+	rest, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(rest), "invalid character")
+}
+
+func TestChannelGzipTemporarilyOffExpires(t *testing.T) {
+	gzipUnsupportedChannels.Delete(4242)
+	require.False(t, channelGzipTemporarilyOff(4242))
+	markChannelGzipUnsupported(4242)
+	require.True(t, channelGzipTemporarilyOff(4242))
+	gzipUnsupportedChannels.Store(4242, time.Now().Add(-time.Second))
+	require.False(t, channelGzipTemporarilyOff(4242))
+	gzipUnsupportedChannels.Delete(4242)
 }

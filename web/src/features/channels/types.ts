@@ -71,6 +71,9 @@ export const channelSchema = z.object({
     multi_key_mode: 'random',
   }),
   settings: z.string().default('{}'), // other_settings JSON
+  // 后端派生字段：当前是否因不在每天生效时间段而不对外提供服务（status 不变）
+  active_time_inactive: z.boolean().optional(),
+  active_time_window: z.string().nullish(),
 })
 
 export type Channel = z.infer<typeof channelSchema>
@@ -86,12 +89,17 @@ export interface ChannelSettings {
   thinking_to_content?: boolean
   proxy?: string
   pass_through_body_enabled?: boolean
+  request_gzip?: boolean
   responses_websocket_enabled?: boolean
   system_prompt?: string
   system_prompt_override?: boolean
   http_protocol?: 'auto' | 'http1' | string
   http2_connection_shards?: number
   tls_insecure_skip_verify?: boolean
+  // 每天生效时间段：打开开关后按 active_time_start/end（HH:MM，服务器本地时间）生效
+  active_time_enabled?: boolean
+  active_time_start?: string
+  active_time_end?: string
 }
 
 export interface ChannelOtherSettings {

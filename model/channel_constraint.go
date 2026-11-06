@@ -2,6 +2,7 @@ package model
 
 import (
 	"slices"
+	"time"
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
@@ -38,11 +39,26 @@ func ChannelSatisfiesFilters(ch *Channel, modelName string, filters []dto.Channe
 // Caller must hold channelSyncLock (read lock). The input slice is never mutated.
 // A missing id in channelsIDM is kept for request_path (downstream consistency
 // error) and dropped for the other filters.
-func filterCandidateIDs(ids []int, modelName string, filters []dto.ChannelFilter) (kept []int, emptiedBy dto.ChannelFilterKind) {
+func filterCandidateIDs(ids []int, modelName string, filters []dto.ChannelFilter, retry int) (kept []int, emptiedBy dto.ChannelFilterKind) {
 	if len(ids) == 0 {
 		return ids, ""
 	}
-	kept = ids
+	// 不在「每天生效时间段」内的渠道首次选路时等同不可用；只有重试（retry>0）且
+	// 渠道开了「重试兜底」开关时才重新参与，并按原优先级排序。
+	// 这类渠道不属于任何一种请求过滤器，所以不计入 emptiedBy 的归因。
+	now := time.Now()
+	active := make([]int, 0, len(ids))
+	for _, id := range ids {
+		channel, exists := channelsIDM[id]
+		if !exists || channel == nil || channel.IsActiveAt(now) {
+			active = append(active, id)
+			continue
+		}
+		if retry > 0 && channel.AllowRetryFallback() {
+			active = append(active, id)
+		}
+	}
+	kept = active
 	for _, kind := range filterEvalOrder {
 		kindFilters := filtersByKind(filters, kind)
 		if len(kindFilters) == 0 {

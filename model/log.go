@@ -67,6 +67,9 @@ type Log struct {
 	PromptTokens      int    `json:"prompt_tokens" gorm:"default:0"`
 	CompletionTokens  int    `json:"completion_tokens" gorm:"default:0"`
 	UseTime           int    `json:"use_time" gorm:"default:0"`
+	UseTimeMs         int64  `json:"use_time_ms" gorm:"default:0"`        // 毫秒精度耗时，用于速度指标；旧数据为 0 时回退 UseTime
+	CacheReadTokens   int64  `json:"cache_read_tokens" gorm:"default:0"`  // 命中缓存的输入 token
+	CacheInputTokens  int64  `json:"cache_input_tokens" gorm:"default:0"` // 归一化后的总输入 token（含命中与写入部分）
 	IsStream          bool   `json:"is_stream"`
 	ChannelId         int    `json:"channel" gorm:"index"`
 	ChannelName       string `json:"channel_name" gorm:"->"`
@@ -275,7 +278,7 @@ func RecordTopupLog(userId int, content *common.Message, callerIp string, paymen
 	}
 }
 
-func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string, tokenName string, content string, tokenId int, useTimeSeconds int,
+func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string, tokenName string, content string, tokenId int, useTimeSeconds int, useTimeMs int64,
 	isStream bool, group string, other *LogOther) {
 	logger.LogInfo(c, common.LogText("record error log: userId=%d, channelId=%d, modelName=%s, tokenName=%s, content=%s", userId, channelId, modelName, tokenName, common.LocalLogPreview(content)))
 	username := c.GetString("username")
@@ -303,6 +306,7 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 		ChannelId:        channelId,
 		TokenId:          tokenId,
 		UseTime:          useTimeSeconds,
+		UseTimeMs:        useTimeMs,
 		IsStream:         isStream,
 		Group:            group,
 		Ip: func() string {
@@ -331,6 +335,9 @@ type RecordConsumeLogParams struct {
 	Content          []*common.Message `json:"content"`
 	TokenId          int               `json:"token_id"`
 	UseTimeSeconds   int               `json:"use_time_seconds"`
+	UseTimeMs        int64             `json:"use_time_ms"`
+	CacheReadTokens  int64             `json:"cache_read_tokens"`
+	CacheInputTokens int64             `json:"cache_input_tokens"`
 	IsStream         bool              `json:"is_stream"`
 	Group            string            `json:"group"`
 	Other            *LogOther         `json:"other"`
@@ -369,6 +376,9 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		ChannelId:        params.ChannelId,
 		TokenId:          params.TokenId,
 		UseTime:          params.UseTimeSeconds,
+		UseTimeMs:        params.UseTimeMs,
+		CacheReadTokens:  params.CacheReadTokens,
+		CacheInputTokens: params.CacheInputTokens,
 		IsStream:         params.IsStream,
 		Group:            params.Group,
 		Ip: func() string {
@@ -678,6 +688,28 @@ func streamLogs(tx *gorm.DB, order string, fn func(*Log) error) error {
 		}
 	}
 	return rows.Err()
+}
+
+// CacheHitSample 是单条消费日志的缓存命中样本。
+type CacheHitSample struct {
+	CreatedAt   int64 `gorm:"column:created_at"`
+	ReadTokens  int64 `gorm:"column:cache_read_tokens"`
+	InputTokens int64 `gorm:"column:cache_input_tokens"`
+}
+
+// GetLogCacheHitSamples 取出指定模型在时间窗口内的缓存命中样本。
+// 分桶交给调用方，避免依赖各日志库不同的时间取整函数。
+func GetLogCacheHitSamples(modelName string, startTs int64, endTs int64) ([]CacheHitSample, error) {
+	var samples []CacheHitSample
+	err := LOG_DB.Table("logs").
+		Select("created_at, cache_read_tokens, cache_input_tokens").
+		Where("type = ? AND model_name = ? AND created_at >= ? AND created_at < ?", LogTypeConsume, modelName, startTs, endTs).
+		Order("created_at").
+		Find(&samples).Error
+	if err != nil {
+		return nil, err
+	}
+	return samples, nil
 }
 
 type Stat struct {

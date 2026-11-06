@@ -63,6 +63,30 @@ export function RetrySection() {
         />
         <FormField
           control={form.control}
+          name='SameChannelRetryTimes'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('Same-channel retries')}</FormLabel>
+              <FormControl>
+                <Input
+                  type='number'
+                  min={0}
+                  max={99}
+                  step={1}
+                  {...safeNumberFieldProps(field)}
+                />
+              </FormControl>
+              <FormDescription>
+                {t(
+                  'Retries kept on the failing channel before switching to the next one. Counted inside the maximum retries; 0 switches channels on every retry.'
+                )}
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
           name='AutomaticRetryStatusCodes'
           render={({ field }) => (
             <FormItem>

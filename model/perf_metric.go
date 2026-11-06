@@ -20,6 +20,10 @@ type PerfMetric struct {
 	TtftCount      int64  `json:"-" gorm:"default:0"`
 	OutputTokens   int64  `json:"-" gorm:"default:0"`
 	GenerationMs   int64  `json:"-" gorm:"default:0"`
+	// TpsSum/TpsCount 保存逐请求 TPS 的和与样本数，avg_tps 取两者相除；
+	// 老数据这两个字段为 0 时回退到 OutputTokens/GenerationMs。
+	TpsSum   float64 `json:"-" gorm:"default:0"`
+	TpsCount int64   `json:"-" gorm:"default:0"`
 }
 
 func (PerfMetric) TableName() string {
@@ -44,6 +48,8 @@ func UpsertPerfMetric(metric *PerfMetric) error {
 			"ttft_count":       gorm.Expr("perf_metrics.ttft_count + ?", metric.TtftCount),
 			"output_tokens":    gorm.Expr("perf_metrics.output_tokens + ?", metric.OutputTokens),
 			"generation_ms":    gorm.Expr("perf_metrics.generation_ms + ?", metric.GenerationMs),
+			"tps_sum":          gorm.Expr("perf_metrics.tps_sum + ?", metric.TpsSum),
+			"tps_count":        gorm.Expr("perf_metrics.tps_count + ?", metric.TpsCount),
 		}),
 	}).Create(metric).Error
 }
@@ -60,28 +66,36 @@ func GetPerfMetrics(modelName string, group string, startTs int64, endTs int64) 
 }
 
 type PerfMetricSummary struct {
-	ModelName      string `json:"model_name"`
-	RequestCount   int64  `json:"request_count"`
-	SuccessCount   int64  `json:"success_count"`
-	TotalLatencyMs int64  `json:"total_latency_ms"`
-	OutputTokens   int64  `json:"output_tokens"`
-	GenerationMs   int64  `json:"generation_ms"`
+	ModelName      string  `json:"model_name"`
+	RequestCount   int64   `json:"request_count"`
+	SuccessCount   int64   `json:"success_count"`
+	TotalLatencyMs int64   `json:"total_latency_ms"`
+	TtftSumMs      int64   `json:"ttft_sum_ms"`
+	TtftCount      int64   `json:"ttft_count"`
+	OutputTokens   int64   `json:"output_tokens"`
+	GenerationMs   int64   `json:"generation_ms"`
+	TpsSum         float64 `json:"tps_sum"`
+	TpsCount       int64   `json:"tps_count"`
 }
 
 type PerfMetricSummaryBucket struct {
-	ModelName      string `json:"model_name"`
-	BucketTs       int64  `json:"bucket_ts"`
-	RequestCount   int64  `json:"request_count"`
-	SuccessCount   int64  `json:"success_count"`
-	TotalLatencyMs int64  `json:"total_latency_ms"`
-	OutputTokens   int64  `json:"output_tokens"`
-	GenerationMs   int64  `json:"generation_ms"`
+	ModelName      string  `json:"model_name"`
+	BucketTs       int64   `json:"bucket_ts"`
+	RequestCount   int64   `json:"request_count"`
+	SuccessCount   int64   `json:"success_count"`
+	TotalLatencyMs int64   `json:"total_latency_ms"`
+	TtftSumMs      int64   `json:"ttft_sum_ms"`
+	TtftCount      int64   `json:"ttft_count"`
+	OutputTokens   int64   `json:"output_tokens"`
+	GenerationMs   int64   `json:"generation_ms"`
+	TpsSum         float64 `json:"tps_sum"`
+	TpsCount       int64   `json:"tps_count"`
 }
 
 func GetPerfMetricsSummaryAll(startTs int64, endTs int64, groups []string) ([]PerfMetricSummary, error) {
 	var summaries []PerfMetricSummary
 	query := DB.Model(&PerfMetric{}).
-		Select("model_name, SUM(request_count) as request_count, SUM(success_count) as success_count, SUM(total_latency_ms) as total_latency_ms, SUM(output_tokens) as output_tokens, SUM(generation_ms) as generation_ms").
+		Select("model_name, SUM(request_count) as request_count, SUM(success_count) as success_count, SUM(total_latency_ms) as total_latency_ms, SUM(ttft_sum_ms) as ttft_sum_ms, SUM(ttft_count) as ttft_count, SUM(output_tokens) as output_tokens, SUM(generation_ms) as generation_ms, SUM(tps_sum) as tps_sum, SUM(tps_count) as tps_count").
 		Where("bucket_ts >= ? AND bucket_ts <= ?", startTs, endTs)
 	if groups != nil {
 		if len(groups) == 0 {
@@ -99,7 +113,7 @@ func GetPerfMetricsSummaryAll(startTs int64, endTs int64, groups []string) ([]Pe
 func GetPerfMetricsSummaryBucketsAll(startTs int64, endTs int64, groups []string) ([]PerfMetricSummaryBucket, error) {
 	var summaries []PerfMetricSummaryBucket
 	query := DB.Model(&PerfMetric{}).
-		Select("model_name, bucket_ts, SUM(request_count) as request_count, SUM(success_count) as success_count, SUM(total_latency_ms) as total_latency_ms, SUM(output_tokens) as output_tokens, SUM(generation_ms) as generation_ms").
+		Select("model_name, bucket_ts, SUM(request_count) as request_count, SUM(success_count) as success_count, SUM(total_latency_ms) as total_latency_ms, SUM(ttft_sum_ms) as ttft_sum_ms, SUM(ttft_count) as ttft_count, SUM(output_tokens) as output_tokens, SUM(generation_ms) as generation_ms, SUM(tps_sum) as tps_sum, SUM(tps_count) as tps_count").
 		Where("bucket_ts >= ? AND bucket_ts <= ?", startTs, endTs)
 	if groups != nil {
 		if len(groups) == 0 {

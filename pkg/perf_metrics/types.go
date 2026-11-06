@@ -1,6 +1,9 @@
 package perfmetrics
 
-import "sync/atomic"
+import (
+	"math"
+	"sync/atomic"
+)
 
 type Store interface {
 	Record(sample Sample)
@@ -16,6 +19,9 @@ type Sample struct {
 	Success      bool
 	OutputTokens int64
 	GenerationMs int64
+	// Tps 是本次请求的生成速度（token/s）。流式窗口过短（整段缓冲下发）时
+	// 用整段请求耗时兜底；广场的 avg_tps 取它的逐请求平均而不是总量相除。
+	Tps float64
 }
 
 type QueryParams struct {
@@ -29,6 +35,7 @@ type QueryParams struct {
 
 // Summary is the request-weighted aggregate over every bucket in the window.
 type Summary struct {
+	AvgTtftMs    int64   `json:"avg_ttft_ms"`
 	AvgLatencyMs int64   `json:"avg_latency_ms"`
 	SuccessRate  float64 `json:"success_rate"`
 	AvgTps       float64 `json:"avg_tps"`
@@ -68,6 +75,7 @@ type SuccessRatePoint struct {
 
 type ModelSummary struct {
 	ModelName           string             `json:"model_name"`
+	AvgTtftMs           int64              `json:"avg_ttft_ms"`
 	AvgLatencyMs        int64              `json:"avg_latency_ms"`
 	SuccessRate         float64            `json:"success_rate"`
 	AvgTps              float64            `json:"avg_tps"`
@@ -99,6 +107,8 @@ type counters struct {
 	ttftCount      int64
 	outputTokens   int64
 	generationMs   int64
+	tpsSum         float64
+	tpsCount       int64
 }
 
 type atomicBucket struct {
@@ -109,6 +119,10 @@ type atomicBucket struct {
 	ttftCount      atomic.Int64
 	outputTokens   atomic.Int64
 	generationMs   atomic.Int64
+	// tpsSum 以 Float64bits 存放，配合 CAS 累加；tpsCount 是样本数，
+	// 两者一起给出请求级 TPS 的算术平均。
+	tpsSum   atomic.Uint64
+	tpsCount atomic.Int64
 }
 
 func (b *atomicBucket) add(sample Sample) {
@@ -127,6 +141,20 @@ func (b *atomicBucket) add(sample Sample) {
 		b.outputTokens.Add(sample.OutputTokens)
 		b.generationMs.Add(sample.GenerationMs)
 	}
+	if sample.Tps > 0 {
+		b.addTpsSum(sample.Tps)
+		b.tpsCount.Add(1)
+	}
+}
+
+func (b *atomicBucket) addTpsSum(value float64) {
+	for {
+		oldBits := b.tpsSum.Load()
+		newBits := math.Float64bits(math.Float64frombits(oldBits) + value)
+		if b.tpsSum.CompareAndSwap(oldBits, newBits) {
+			return
+		}
+	}
 }
 
 func (b *atomicBucket) snapshot() counters {
@@ -138,6 +166,8 @@ func (b *atomicBucket) snapshot() counters {
 		ttftCount:      b.ttftCount.Load(),
 		outputTokens:   b.outputTokens.Load(),
 		generationMs:   b.generationMs.Load(),
+		tpsSum:         math.Float64frombits(b.tpsSum.Load()),
+		tpsCount:       b.tpsCount.Load(),
 	}
 }
 
@@ -150,6 +180,8 @@ func (b *atomicBucket) drain() counters {
 		ttftCount:      b.ttftCount.Swap(0),
 		outputTokens:   b.outputTokens.Swap(0),
 		generationMs:   b.generationMs.Swap(0),
+		tpsSum:         math.Float64frombits(b.tpsSum.Swap(0)),
+		tpsCount:       b.tpsCount.Swap(0),
 	}
 }
 
@@ -174,5 +206,11 @@ func (b *atomicBucket) addCounters(c counters) {
 	}
 	if c.generationMs != 0 {
 		b.generationMs.Add(c.generationMs)
+	}
+	if c.tpsSum != 0 {
+		b.addTpsSum(c.tpsSum)
+	}
+	if c.tpsCount != 0 {
+		b.tpsCount.Add(c.tpsCount)
 	}
 }

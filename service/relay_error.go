@@ -40,6 +40,11 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 	if retryTimes <= 0 {
 		return PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}
 	}
+	// 上游用 4xx 兜底表达瞬时故障（如“首字超时，可直接重试”）时，
+	// 状态码本身会落进不可重试区间，这里按错误体的语义放行重试。
+	if types.IsForceRetry(err) {
+		return PolicyDecision{Action: "retry", Reason: "upstream_transient", Source: "system"}
+	}
 	code := err.StatusCode
 	if code >= 200 && code < 300 {
 		return PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"}
@@ -60,7 +65,10 @@ func ShouldRetryRelayError(c *gin.Context, openaiErr *types.NewAPIError, retryTi
 	return DecideRelayRetry(c, openaiErr, retryTimes).Action == "retry"
 }
 
-func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo) {
+// ProcessChannelError 处理单次渠道失败：写运行日志、按需自动禁用渠道，并在
+// 请求最终失败时落一条错误日志。`recordErrorLog` 由调用方按重试决策传入，
+// 失败后仍会换渠道重试的中间尝试不落库，避免一次成功请求留下多条失败记录。
+func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo, recordErrorLog bool) {
 	if err == nil {
 		return
 	}
@@ -73,7 +81,7 @@ func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *t
 		})
 	}
 
-	if constant.ErrorLogEnabled && types.IsRecordErrorLog(err) {
+	if recordErrorLog && constant.ErrorLogEnabled && types.IsRecordErrorLog(err) {
 		userId := c.GetInt("id")
 		tokenName := c.GetString("token_name")
 		modelName := c.GetString("original_model")
@@ -93,7 +101,8 @@ func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *t
 		if startTime.IsZero() {
 			startTime = time.Now()
 		}
-		useTimeSeconds := int(time.Since(startTime).Seconds())
-		model.RecordErrorLog(c, userId, channelError.ChannelId, modelName, tokenName, err.MaskSensitiveErrorWithStatusCode(upstreamURLs...), tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
+		elapsed := time.Since(startTime)
+		useTimeSeconds := int(elapsed.Seconds())
+		model.RecordErrorLog(c, userId, channelError.ChannelId, modelName, tokenName, err.MaskSensitiveErrorWithStatusCode(upstreamURLs...), tokenId, useTimeSeconds, elapsed.Milliseconds(), common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
 	}
 }

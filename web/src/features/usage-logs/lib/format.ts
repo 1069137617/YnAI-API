@@ -212,6 +212,55 @@ export function getFirstResponseTimeColor(
 }
 
 /**
+ * 请求耗时（秒，带 0.1s 以上精度）。优先使用后端记录的毫秒值，
+ * 老日志没有 use_time_ms 时回退到整秒的 use_time。
+ */
+export function getLogDurationSeconds(log: {
+  use_time?: number | null
+  use_time_ms?: number | null
+}): number {
+  const useTimeMs = log.use_time_ms ?? 0
+  if (useTimeMs > 0) return useTimeMs / 1000
+  return log.use_time ?? 0
+}
+
+/**
+ * 生成阶段短于此值时不再单独作为解码窗口。
+ */
+const MIN_GENERATION_WINDOW_SECONDS = 0.1
+
+/**
+ * 与模型广场同口径的 token 速度：流式请求优先只算首字之后的生成时段，非流式请求
+ * 用整段耗时。上游把整段回复缓冲到最后一个数据块一次性下发时，首字到结束的窗口
+ * 只有几毫秒，这个窗口没有解码意义，退回整段耗时，保证每条日志都能给出 t/s。
+ * 历史日志没有 use_time_ms，只能用整秒耗时减去 frt 估算，分母误差最多 ±1s。
+ */
+export function getLogThroughput(
+  log: {
+    use_time?: number | null
+    use_time_ms?: number | null
+    is_stream?: boolean
+    completion_tokens?: number
+  },
+  other?: LogOtherData | null
+): number | null {
+  const tokens = log.completion_tokens ?? 0
+  if (tokens <= 0) return null
+  let seconds = getLogDurationSeconds(log)
+  if (log.is_stream) {
+    const frtMs = other?.frt ?? 0
+    if (frtMs > 0) {
+      const generationSeconds = seconds - frtMs / 1000
+      if (generationSeconds >= MIN_GENERATION_WINDOW_SECONDS) {
+        seconds = generationSeconds
+      }
+    }
+  }
+  if (seconds < MIN_GENERATION_WINDOW_SECONDS) return null
+  return tokens / seconds
+}
+
+/**
  * Get throughput color based on generated tokens per second
  */
 export function getThroughputColor(

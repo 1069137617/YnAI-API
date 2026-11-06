@@ -78,6 +78,10 @@ const CONFIGURATION_BLOCKS = {
       'claude_beta_query',
     ],
   },
+  upstreamRequestGzip: {
+    section: 'request',
+    fields: ['request_gzip'],
+  },
   extraSettings: {
     section: 'other',
     fields: [
@@ -94,6 +98,15 @@ const CONFIGURATION_BLOCKS = {
       'upstream_model_update_check_enabled',
       'upstream_model_update_auto_sync_enabled',
       'upstream_model_update_ignored_models',
+    ],
+  },
+  activeTime: {
+    section: 'other',
+    fields: [
+      'active_time_enabled',
+      'active_time_start',
+      'active_time_end',
+      'active_time_retry_fallback',
     ],
   },
   internalNotes: { section: 'other', fields: ['tag', 'remark'] },
@@ -172,6 +185,7 @@ export function getChannelConfigurationState(
         (values.allow_speed ||
           (values.type === 14 && values.claude_beta_query)))
     ),
+    upstreamRequestGzip: Boolean(values.request_gzip),
     extraSettings: Boolean(
       values.proxy?.trim() ||
       (values.http_protocol && values.http_protocol !== 'auto') ||
@@ -186,6 +200,7 @@ export function getChannelConfigurationState(
         values.upstream_model_update_auto_sync_enabled ||
         values.upstream_model_update_ignored_models?.trim()
       ),
+    activeTime: values.active_time_enabled === true,
     internalNotes: Boolean(values.tag?.trim() || values.remark?.trim()),
   }
   const blocks = {} as Record<

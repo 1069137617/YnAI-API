@@ -46,7 +46,12 @@ beforeEach(() => {
 })
 afterEach(() => client.clear())
 
-const summary = { success_rate: 99.01, avg_latency_ms: 1009, avg_tps: 5 }
+const summary = {
+  success_rate: 99.01,
+  avg_latency_ms: 1009,
+  avg_ttft_ms: 1009,
+  avg_tps: 5,
+}
 const windowStart = 1789387200
 const windowEnd = windowStart + 23 * 3600 + 1800
 const groups = [

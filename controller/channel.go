@@ -260,6 +260,9 @@ func GetAllChannels(c *gin.Context) {
 		clearChannelInfo(datum)
 	}
 
+	// 派生「当前是否因不在生效时间段而禁用」，数据库里的 status 不变。
+	model.FillActiveTimeView(channelData)
+
 	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
 	var results []struct {
 		Type  int64
@@ -398,13 +401,18 @@ func SearchChannels(c *gin.Context) {
 		channelData = channels
 	}
 
+	// 派生「当前是否因不在生效时间段而禁用」，数据库里的 status 不变。
+	model.FillActiveTimeView(channelData)
+
 	if statusFilter == common.ChannelStatusEnabled || statusFilter == 0 {
 		filtered := make([]*model.Channel, 0, len(channelData))
 		for _, ch := range channelData {
-			if statusFilter == common.ChannelStatusEnabled && ch.Status != common.ChannelStatusEnabled {
+			// 不在生效时间段的渠道对外表现为禁用，状态筛选按这个口径走。
+			enabled := ch.Status == common.ChannelStatusEnabled && !ch.ActiveTimeInactive
+			if statusFilter == common.ChannelStatusEnabled && !enabled {
 				continue
 			}
-			if statusFilter == 0 && ch.Status == common.ChannelStatusEnabled {
+			if statusFilter == 0 && enabled {
 				continue
 			}
 			filtered = append(filtered, ch)
@@ -480,6 +488,7 @@ func GetChannel(c *gin.Context) {
 	}
 	if channel != nil {
 		clearChannelInfo(channel)
+		model.FillActiveTimeView([]*model.Channel{channel})
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

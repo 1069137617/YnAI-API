@@ -29,6 +29,12 @@ const MaxRecentModels = 50
 const recentSuccessSampleLimit = 24
 const recentSuccessHistoryHours = 7 * 24
 
+// minStreamGenerationWindow 是可单独作为解码窗口的最短首帧到结束时长。
+// 有些上游会把整段回复缓冲到最后一个数据块一次性下发（也有非流式上游被包成
+// SSE），此时窗口只有几毫秒，拿它当分母会把 TPS 放大几个数量级；这类样本改用
+// 整段请求耗时兜底，给出偏保守的吞吐估计。
+const minStreamGenerationWindow = 100 * time.Millisecond
+
 func Init() {
 	go flushLoop()
 }
@@ -53,9 +59,14 @@ func RecordRelayResult(ctx context.Context, info *relaycommon.RelayInfo, apiErr 
 	generationMs := latencyMs
 	if hasTtft {
 		generationMs = now.Sub(info.FirstResponseTime).Milliseconds()
+		if generationMs < minStreamGenerationWindow.Milliseconds() {
+			// 窗口过短说明整段回复被缓冲后一次性下发，这个窗口没有解码意义；
+			// 退回整段耗时，给出偏保守的吞吐，而不是丢掉样本。
+			generationMs = latencyMs
+		}
 	}
-	if generationMs <= 0 {
-		generationMs = latencyMs
+	if generationMs < 0 {
+		generationMs = 0
 	}
 	Record(Sample{
 		Model:        info.OriginModelName,
@@ -115,6 +126,9 @@ func Record(sample Sample) {
 	if sample.LatencyMs < 0 {
 		sample.LatencyMs = 0
 	}
+	if sample.OutputTokens > 0 && sample.GenerationMs > 0 {
+		sample.Tps = float64(sample.OutputTokens) * 1000 / float64(sample.GenerationMs)
+	}
 
 	key := bucketKey{
 		model:    sample.Model,
@@ -166,6 +180,8 @@ func Query(params QueryParams) (QueryResult, error) {
 			ttftCount:      row.TtftCount,
 			outputTokens:   row.OutputTokens,
 			generationMs:   row.GenerationMs,
+			tpsSum:         row.TpsSum,
+			tpsCount:       row.TpsCount,
 		})
 	}
 
@@ -234,8 +250,12 @@ func QuerySummaryAll(hours int, groups []string, recentModels ...string) (Summar
 			requestCount:   row.RequestCount,
 			successCount:   row.SuccessCount,
 			totalLatencyMs: row.TotalLatencyMs,
+			ttftSumMs:      row.TtftSumMs,
+			ttftCount:      row.TtftCount,
 			outputTokens:   row.OutputTokens,
 			generationMs:   row.GenerationMs,
+			tpsSum:         row.TpsSum,
+			tpsCount:       row.TpsCount,
 		}
 		mergeModelBucket(modelBuckets, row.ModelName, row.BucketTs, value)
 	}
@@ -298,19 +318,20 @@ func QuerySummaryAll(hours int, groups []string, recentModels ...string) (Summar
 		all.requestCount += total.requestCount
 		all.successCount += total.successCount
 		all.totalLatencyMs += total.totalLatencyMs
+		all.ttftSumMs += total.ttftSumMs
+		all.ttftCount += total.ttftCount
 		all.outputTokens += total.outputTokens
 		all.generationMs += total.generationMs
+		all.tpsSum += total.tpsSum
+		all.tpsCount += total.tpsCount
 		avgLatency := total.totalLatencyMs / total.requestCount
 		successRate := float64(total.successCount) / float64(total.requestCount) * 100
-		avgTps := 0.0
-		if total.generationMs > 0 {
-			avgTps = float64(total.outputTokens) / (float64(total.generationMs) / 1000.0)
-		}
 		models = append(models, ModelSummary{
 			ModelName:           name,
+			AvgTtftMs:           avg(total.ttftSumMs, total.ttftCount),
 			AvgLatencyMs:        avgLatency,
 			SuccessRate:         math.Round(successRate*100) / 100,
-			AvgTps:              math.Round(avgTps*100) / 100,
+			AvgTps:              math.Round(avgTps(total)*100) / 100,
 			RecentSuccessSeries: recentSuccessSeries(modelBuckets[name]),
 			RequestCount:        total.requestCount,
 		})
@@ -337,6 +358,8 @@ func mergeModelTotals(totals map[string]counters, modelName string, value counte
 	current.ttftCount += value.ttftCount
 	current.outputTokens += value.outputTokens
 	current.generationMs += value.generationMs
+	current.tpsSum += value.tpsSum
+	current.tpsCount += value.tpsCount
 	totals[modelName] = current
 }
 
@@ -355,6 +378,8 @@ func mergeModelBucket(modelBuckets map[string]map[int64]counters, modelName stri
 	current.ttftCount += value.ttftCount
 	current.outputTokens += value.outputTokens
 	current.generationMs += value.generationMs
+	current.tpsSum += value.tpsSum
+	current.tpsCount += value.tpsCount
 	modelBuckets[modelName][bucketTs] = current
 }
 
@@ -424,6 +449,8 @@ func mergeCounters(merged map[bucketKey]counters, key bucketKey, value counters)
 	current.ttftCount += value.ttftCount
 	current.outputTokens += value.outputTokens
 	current.generationMs += value.generationMs
+	current.tpsSum += value.tpsSum
+	current.tpsCount += value.tpsCount
 	merged[key] = current
 }
 
@@ -470,13 +497,19 @@ func buildQueryResult(modelName string, merged map[bucketKey]counters) QueryResu
 			total.ttftCount += value.ttftCount
 			total.outputTokens += value.outputTokens
 			total.generationMs += value.generationMs
+			total.tpsSum += value.tpsSum
+			total.tpsCount += value.tpsCount
 			series = append(series, bucketPoint(ts, value))
 		}
 		all.requestCount += total.requestCount
 		all.successCount += total.successCount
 		all.totalLatencyMs += total.totalLatencyMs
+		all.ttftSumMs += total.ttftSumMs
+		all.ttftCount += total.ttftCount
 		all.outputTokens += total.outputTokens
 		all.generationMs += total.generationMs
+		all.tpsSum += total.tpsSum
+		all.tpsCount += total.tpsCount
 
 		results = append(results, GroupResult{
 			Group:        group,
@@ -512,6 +545,7 @@ func summarize(total counters) *Summary {
 		return nil
 	}
 	return &Summary{
+		AvgTtftMs:    avg(total.ttftSumMs, total.ttftCount),
 		AvgLatencyMs: avg(total.totalLatencyMs, total.requestCount),
 		SuccessRate:  math.Round(successRate(total)*100) / 100,
 		AvgTps:       math.Round(avgTps(total)*100) / 100,
@@ -543,6 +577,10 @@ func successRate(value counters) float64 {
 }
 
 func avgTps(value counters) float64 {
+	// 优先用逐请求速度的算术平均；老数据没有这个字段时退回总量相除。
+	if value.tpsCount > 0 {
+		return value.tpsSum / float64(value.tpsCount)
+	}
 	if value.outputTokens <= 0 || value.generationMs <= 0 {
 		return 0
 	}
@@ -572,6 +610,10 @@ func recordRedis(key bucketKey, sample Sample) {
 	if sample.OutputTokens > 0 && sample.GenerationMs > 0 {
 		pipe.HIncrBy(ctx, redisKey, "out", sample.OutputTokens)
 		pipe.HIncrBy(ctx, redisKey, "gen_ms", sample.GenerationMs)
+	}
+	if sample.Tps > 0 {
+		pipe.HIncrByFloat(ctx, redisKey, "tps_sum", sample.Tps)
+		pipe.HIncrBy(ctx, redisKey, "tps_n", 1)
 	}
 	pipe.Expire(ctx, redisKey, time.Hour)
 	_, _ = pipe.Exec(ctx)

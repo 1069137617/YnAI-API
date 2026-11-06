@@ -291,6 +291,7 @@ func RelaySwapFace(c *gin.Context, info *relaycommon.RelayInfo) *dto.MidjourneyR
 			Quota:     midjourneyTask.Quota,
 			Content:   logContent,
 			TokenId:   midjourneyTask.TokenId,
+			UseTimeMs: info.ElapsedMs(),
 			Group:     info.UsingGroup,
 			Other:     other,
 		})
@@ -670,6 +671,7 @@ func RelayMidjourneySubmit(c *gin.Context, relayInfo *relaycommon.RelayInfo) *dt
 			Quota:     midjourneyTask.Quota,
 			Content:   logContent,
 			TokenId:   midjourneyTask.TokenId,
+			UseTimeMs: relayInfo.ElapsedMs(),
 			Group:     relayInfo.UsingGroup,
 			Other:     other,
 		})

@@ -42,6 +42,7 @@ import { formatPrice, formatRequestPrice } from '../lib/price'
 import { taskPriceLabel, taskUsageUnitLabel } from '../lib/task-price-display'
 import type { PricingModel, PriceType, TokenUnit } from '../types'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
+import { ModelCacheHitBadge } from './model-cache-hit-badge'
 import { ModelPerfBadge, type ModelPerfBadgeData } from './model-perf-badge'
 
 export interface ModelCardProps {
@@ -294,6 +295,10 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
               {props.model.vendor_name}
             </p>
           )}
+          <ModelCacheHitBadge
+            modelName={props.model.model_name || ''}
+            className='mt-1.5'
+          />
         </div>
         <CopyButton
           value={props.model.model_name}

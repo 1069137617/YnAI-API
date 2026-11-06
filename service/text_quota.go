@@ -49,6 +49,7 @@ type textQuotaSummary struct {
 	ModelName              string
 	TokenName              string
 	UseTimeSeconds         int64
+	UseTimeMs              int64
 	CompletionRatio        float64
 	CacheRatio             float64
 	ImageRatio             float64
@@ -231,6 +232,7 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 		ModelName:             relayInfo.GetBillingModelName(),
 		TokenName:             ctx.GetString("token_name"),
 		UseTimeSeconds:        time.Now().Unix() - relayInfo.StartTime.Unix(),
+		UseTimeMs:             relayInfo.ElapsedMs(),
 		CompletionRatio:       relayInfo.PriceData.CompletionRatio,
 		CacheRatio:            relayInfo.PriceData.CacheRatio,
 		ImageRatio:            relayInfo.PriceData.ImageRatio,
@@ -542,16 +544,26 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 
 	attachQuotaSaturation(ctx, relayInfo, other)
 
+	// 缓存命中率统计用：Claude 语义下 prompt_tokens 不含缓存读写部分，
+	// 需要把命中的和写入的缓存 token 加回，才是总输入量。
+	cacheInputTokens := int64(summary.PromptTokens)
+	if summary.IsClaudeUsageSemantic {
+		cacheInputTokens += int64(summary.CacheTokens + summary.CacheCreationTokens)
+	}
+
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,
 		PromptTokens:     summary.PromptTokens,
 		CompletionTokens: summary.CompletionTokens,
+		CacheReadTokens:  int64(summary.CacheTokens),
+		CacheInputTokens: cacheInputTokens,
 		ModelName:        logModel,
 		TokenName:        summary.TokenName,
 		Quota:            summary.Quota,
 		Content:          extraContent,
 		TokenId:          relayInfo.TokenId,
 		UseTimeSeconds:   int(summary.UseTimeSeconds),
+		UseTimeMs:        summary.UseTimeMs,
 		IsStream:         relayInfo.IsStream,
 		Group:            relayInfo.UsingGroup,
 		Other:            other,

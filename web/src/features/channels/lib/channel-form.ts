@@ -54,6 +54,9 @@ const SUPPORTED_PROXY_PROTOCOLS = new Set([
   'socks5h:',
 ])
 
+// 生效时间段的格式：24 小时制补零，例如 "09:30"
+const CLOCK_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
+
 function isOptionalProxyURL(value: string | undefined): boolean {
   const trimmedValue = value?.trim() || ''
   if (!trimmedValue) return true
@@ -270,7 +273,26 @@ export const channelFormSchema = z
     http_protocol: z.enum(['auto', 'http1']).optional(),
     http2_connection_shards: z.number().int().optional(),
     tls_insecure_skip_verify: z.boolean().optional(),
+    // 每天生效时间段（存 settings JSON，服务器本地时间，HH:MM）
+    active_time_enabled: z.boolean().optional(),
+    active_time_start: z
+      .string()
+      .optional()
+      .refine(
+        (value) => !value || CLOCK_PATTERN.test(value),
+        ERROR_MESSAGES.INVALID_ACTIVE_TIME
+      ),
+    active_time_end: z
+      .string()
+      .optional()
+      .refine(
+        (value) => !value || CLOCK_PATTERN.test(value),
+        ERROR_MESSAGES.INVALID_ACTIVE_TIME
+      ),
+    // 时间段外是否允许作为重试兜底（首次选路永远不用）
+    active_time_retry_fallback: z.boolean().optional(),
     pass_through_body_enabled: z.boolean().optional(),
+    request_gzip: z.boolean().optional(),
     responses_websocket_enabled: z.boolean().optional(),
     system_prompt: z.string().optional(),
     system_prompt_override: z.boolean().optional(),
@@ -405,6 +427,29 @@ export const channelFormSchema = z
       )
     }
 
+    // 开启每天生效时间段时，起止时间必须都填、格式合法，且开始早于结束（不支持跨零点）。
+    if (data.active_time_enabled === true) {
+      const activeStart = data.active_time_start?.trim() || ''
+      const activeEnd = data.active_time_end?.trim() || ''
+      if (!activeStart || !activeEnd) {
+        addRequiredIssue(
+          ctx,
+          activeStart ? 'active_time_end' : 'active_time_start',
+          ERROR_MESSAGES.ACTIVE_TIME_REQUIRED
+        )
+      } else if (
+        CLOCK_PATTERN.test(activeStart) &&
+        CLOCK_PATTERN.test(activeEnd) &&
+        activeStart >= activeEnd
+      ) {
+        addRequiredIssue(
+          ctx,
+          'active_time_end',
+          ERROR_MESSAGES.INVALID_ACTIVE_TIME_RANGE
+        )
+      }
+    }
+
     const protocol = normalizeHttpProtocol(data.http_protocol)
     const shards = data.http2_connection_shards ?? 1
     if (shards < 1 || shards > MAX_HTTP2_CONNECTION_SHARDS) {
@@ -464,7 +509,12 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   http_protocol: HTTP_PROTOCOL_AUTO,
   http2_connection_shards: 1,
   tls_insecure_skip_verify: false,
+  active_time_enabled: false,
+  active_time_start: '',
+  active_time_end: '',
+  active_time_retry_fallback: false,
   pass_through_body_enabled: false,
+  request_gzip: false,
   responses_websocket_enabled: false,
   system_prompt: '',
   system_prompt_override: false,
@@ -511,7 +561,12 @@ export function transformChannelToFormDefaults(
     http_protocol: HTTP_PROTOCOL_AUTO as 'auto' | 'http1',
     http2_connection_shards: 1,
     tls_insecure_skip_verify: false,
+    active_time_enabled: false,
+    active_time_start: '',
+    active_time_end: '',
+    active_time_retry_fallback: false,
     pass_through_body_enabled: false,
+    request_gzip: false,
     responses_websocket_enabled: false,
     system_prompt: '',
     system_prompt_override: false,
@@ -533,7 +588,18 @@ export function transformChannelToFormDefaults(
         http_protocol: protocol,
         http2_connection_shards: protocol === HTTP_PROTOCOL_HTTP1 ? 1 : shards,
         tls_insecure_skip_verify: parsed.tls_insecure_skip_verify === true,
+        active_time_enabled: parsed.active_time_enabled === true,
+        active_time_start:
+          typeof parsed.active_time_start === 'string'
+            ? parsed.active_time_start
+            : '',
+        active_time_end:
+          typeof parsed.active_time_end === 'string'
+            ? parsed.active_time_end
+            : '',
+        active_time_retry_fallback: parsed.active_time_retry_fallback === true,
         pass_through_body_enabled: parsed.pass_through_body_enabled || false,
+        request_gzip: parsed.request_gzip === true,
         responses_websocket_enabled:
           parsed.responses_websocket_enabled === true,
         system_prompt: parsed.system_prompt || '',
@@ -671,6 +737,7 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
     thinking_to_content: formData.thinking_to_content || false,
     proxy: formData.proxy?.trim() || '',
     pass_through_body_enabled: formData.pass_through_body_enabled === true,
+    request_gzip: formData.request_gzip === true,
     responses_websocket_enabled:
       supportsResponsesWebSocket(formData.type) &&
       formData.responses_websocket_enabled === true,
@@ -692,6 +759,15 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
   }
   if (formData.tls_insecure_skip_verify === true) {
     settingObj.tls_insecure_skip_verify = true
+  }
+  // 生效时间段只在开关打开时写入，关掉时连同时间一起清掉，避免留下半套配置。
+  if (formData.active_time_enabled === true) {
+    settingObj.active_time_enabled = true
+    settingObj.active_time_start = formData.active_time_start?.trim() || ''
+    settingObj.active_time_end = formData.active_time_end?.trim() || ''
+    if (formData.active_time_retry_fallback === true) {
+      settingObj.active_time_retry_fallback = true
+    }
   }
 
   return JSON.stringify(settingObj)

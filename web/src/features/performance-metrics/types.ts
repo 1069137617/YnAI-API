@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 export type PerformanceSummary = {
+  avg_ttft_ms?: number
   avg_latency_ms: number
   success_rate: number
   avg_tps: number
@@ -57,6 +58,7 @@ export type SuccessRatePoint = { ts: number; success_rate: number }
 
 export type PerfModelSummary = {
   model_name: string
+  avg_ttft_ms?: number
   avg_latency_ms: number
   success_rate: number
   avg_tps: number
@@ -73,5 +75,27 @@ export type PerfSummaryAllData = {
     window_end?: number
     models: PerfModelSummary[]
     recent_success_series?: Record<string, SuccessRatePoint[]>
+  }
+}
+
+export type PerfCacheHitPoint = {
+  ts: number
+  hit_rate: number
+  hit_tokens: number
+  input_tokens: number
+  carried: boolean
+}
+
+export type PerfCacheHitData = {
+  success: boolean
+  message?: string
+  data: {
+    model_name: string
+    bucket_seconds: number
+    has_data: boolean
+    avg_hit_rate: number
+    hit_tokens: number
+    input_tokens: number
+    series: PerfCacheHitPoint[]
   }
 }

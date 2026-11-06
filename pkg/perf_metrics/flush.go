@@ -48,6 +48,8 @@ func flushCompletedBuckets() {
 			TtftCount:      drained.ttftCount,
 			OutputTokens:   drained.outputTokens,
 			GenerationMs:   drained.generationMs,
+			TpsSum:         drained.tpsSum,
+			TpsCount:       drained.tpsCount,
 		})
 		if err != nil {
 			bucket.addCounters(drained)
@@ -85,6 +87,8 @@ func redisCounters(values map[string]string) counters {
 		ttftCount:      parseRedisInt(values["ttft_n"]),
 		outputTokens:   parseRedisInt(values["out"]),
 		generationMs:   parseRedisInt(values["gen_ms"]),
+		tpsSum:         parseRedisFloat(values["tps_sum"]),
+		tpsCount:       parseRedisInt(values["tps_n"]),
 	}
 }
 
@@ -93,5 +97,13 @@ func parseRedisInt(value string) int64 {
 		return 0
 	}
 	parsed, _ := strconv.ParseInt(value, 10, 64)
+	return parsed
+}
+
+func parseRedisFloat(value string) float64 {
+	if value == "" {
+		return 0
+	}
+	parsed, _ := strconv.ParseFloat(value, 64)
 	return parsed
 }

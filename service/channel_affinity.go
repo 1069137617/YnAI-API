@@ -26,6 +26,9 @@ const (
 	ginKeyChannelAffinityMeta       = "channel_affinity_meta"
 	ginKeyChannelAffinityLogInfo    = "channel_affinity_log_info"
 	ginKeyChannelAffinitySkipRetry  = "channel_affinity_skip_retry_on_failure"
+	// ginKeyChannelAffinityMigrated 标记本次请求已在重试成功时迁移过会话绑定，
+	// 请求结束时不再按规则 TTL 重写一遍。
+	ginKeyChannelAffinityMigrated = "channel_affinity_migrated"
 
 	channelAffinityCacheNamespace           = "new-api:channel_affinity:v1"
 	channelAffinityUsageCacheStatsNamespace = "new-api:channel_affinity_usage_cache_stats:v1"
@@ -727,6 +730,11 @@ func RecordChannelAffinity(c *gin.Context, channelID int) {
 	if channelID <= 0 {
 		return
 	}
+	if channelAffinityMigrated(c) {
+		// 本次请求已在某次重试成功时迁移过绑定，这里不再用请求开始时的规则
+		// TTL 覆盖，否则刚继承的剩余时间会被重置成完整 TTL。
+		return
+	}
 	setting := operation_setting.GetChannelAffinitySetting()
 	if RequestPolicy(c).SessionMode == "off" {
 		return
@@ -753,6 +761,70 @@ func RecordChannelAffinity(c *gin.Context, channelID int) {
 	if err := cache.SetWithTTL(cacheKey, channelID, time.Duration(ttlSeconds)*time.Second); err != nil {
 		common.SysError(common.LogText("channel affinity cache set failed: key=%s, err=%v", cacheKey, err))
 	}
+}
+
+// migratedAffinityTTL 决定迁移后的绑定 TTL：旧绑定还有剩余时间时继承它（不延长
+// 会话寿命），但上限是全局 default_ttl_seconds（不受规则 ttl_seconds 影响）；
+// 读不到剩余时间时直接用全局值。
+func migratedAffinityTTL(globalSeconds int, remaining time.Duration, hasRemaining bool) time.Duration {
+	if globalSeconds <= 0 {
+		globalSeconds = 3600
+	}
+	ttl := time.Duration(globalSeconds) * time.Second
+	if hasRemaining && remaining > 0 && remaining < ttl {
+		return remaining
+	}
+	return ttl
+}
+
+func channelAffinityMigrated(c *gin.Context) bool {
+	if c == nil {
+		return false
+	}
+	value, ok := c.Get(ginKeyChannelAffinityMigrated)
+	if !ok {
+		return false
+	}
+	migrated, _ := value.(bool)
+	return migrated
+}
+
+// MigrateChannelAffinity 在请求先失败、换渠道后成功时，立即把会话绑定改到成功
+// 的渠道，让同一会话的后续请求直接命中新渠道（不必等整个响应/流结束）。
+// 只在开启 SwitchOnSuccess 且确实换了渠道时写缓存；TTL 规则见 migratedAffinityTTL。
+func MigrateChannelAffinity(c *gin.Context, channelID int) bool {
+	if c == nil || channelID <= 0 {
+		return false
+	}
+	setting := operation_setting.GetChannelAffinitySetting()
+	if setting == nil || !setting.Enabled || !setting.SwitchOnSuccess {
+		return false
+	}
+	if RequestPolicy(c).SessionMode == "off" {
+		return false
+	}
+	cacheKey, _, ok := getChannelAffinityContext(c)
+	if !ok {
+		return false
+	}
+	cache := getChannelAffinityCache()
+	if current, found, err := cache.Get(cacheKey); err == nil && found && current == channelID {
+		// 绑定已经指向这个渠道（例如同渠道重试成功），不重写也不续期。
+		return false
+	}
+	remaining, hasRemaining, err := cache.TTL(cacheKey)
+	if err != nil {
+		// 读不到剩余时间不影响迁移，退回全局 TTL。
+		common.SysError(common.LogText("channel affinity cache ttl read failed: key=%s, err=%v", cacheKey, err))
+		hasRemaining = false
+	}
+	ttl := migratedAffinityTTL(setting.DefaultTTLSeconds, remaining, hasRemaining)
+	if err := cache.SetWithTTL(cacheKey, channelID, ttl); err != nil {
+		common.SysError(common.LogText("channel affinity migrate failed: key=%s, err=%v", cacheKey, err))
+		return false
+	}
+	c.Set(ginKeyChannelAffinityMigrated, true)
+	return true
 }
 
 type ChannelAffinityUsageCacheStats struct {

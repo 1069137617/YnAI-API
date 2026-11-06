@@ -153,7 +153,51 @@ func TestRecordTaskResultSamplesTerminalTasks(t *testing.T) {
 		totalLatencyMs: 180000,
 		outputTokens:   5000,
 		generationMs:   100000,
+		tpsSum:         50,
+		tpsCount:       1,
 	}, merged[bucketKey{model: "video-model", group: "a"}])
+}
+
+// 上游把整段回复缓冲到最后一个数据块时，首帧几乎紧挨着请求结束，解码窗口只有
+// 几毫秒。这种样本不能拿短窗口当分母，改用整段请求耗时兜底，延迟和 TTFT 仍按
+// 原值采样。
+func TestBurstStreamFallsBackToTotalLatency(t *testing.T) {
+	hotBuckets.Clear()
+	t.Cleanup(func() { hotBuckets.Clear() })
+	now := time.Now()
+
+	RecordRelayResult(context.Background(), &relaycommon.RelayInfo{
+		OriginModelName:         "burst-model",
+		UsingGroup:              "a",
+		IsStream:                true,
+		StartTime:               now.Add(-5 * time.Second),
+		FirstResponseTime:       now.Add(-10 * time.Millisecond),
+		PerformanceOutputTokens: 500,
+	}, nil)
+	RecordRelayResult(context.Background(), &relaycommon.RelayInfo{
+		OriginModelName:         "burst-model",
+		UsingGroup:              "a",
+		IsStream:                true,
+		StartTime:               now.Add(-5 * time.Second),
+		FirstResponseTime:       now.Add(-2 * time.Second),
+		PerformanceOutputTokens: 500,
+	}, nil)
+
+	merged := map[bucketKey]counters{}
+	hotBuckets.Range(func(key, value any) bool {
+		k := key.(bucketKey)
+		k.bucketTs = 0
+		mergeCounters(merged, k, value.(*atomicBucket).snapshot())
+		return true
+	})
+	got := merged[bucketKey{model: "burst-model", group: "a"}]
+	assert.Equal(t, int64(2), got.requestCount)
+	assert.Equal(t, int64(2), got.successCount)
+	// 两次请求都贡献吞吐数据：缓冲下发的那次用 5s 整段耗时兜底，约 100 t/s。
+	assert.Equal(t, int64(1000), got.outputTokens)
+	assert.InDelta(t, int64(7000), got.generationMs, 300)
+	assert.Equal(t, int64(2), got.tpsCount)
+	assert.InDelta(t, 350, got.tpsSum, 25)
 }
 
 // TEST_PERF_MYSQL_DSN / TEST_PERF_POSTGRES_DSN optionally run the aggregation
@@ -220,7 +264,7 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			before, err := Query(QueryParams{Model: "test-model", Hours: 24, AllowedGroups: groups})
 			require.NoError(t, err)
 			require.NotNil(t, before.Summary)
-			assert.Equal(t, Summary{SuccessRate: 99.01, AvgLatencyMs: 1009, AvgTps: 5}, *before.Summary)
+			assert.Equal(t, Summary{AvgTtftMs: 100, SuccessRate: 99.01, AvgLatencyMs: 1009, AvgTps: 5}, *before.Summary)
 			assert.Equal(t, start, before.WindowStart)
 			require.Len(t, before.Series, 1)
 			assert.Equal(t, hour, before.Series[0].Ts)

@@ -5,8 +5,10 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/relaykit/types"
 )
@@ -35,6 +37,21 @@ type ChannelSettings struct {
 	// TLSInsecureSkipVerify accepts upstream certificates that fail
 	// verification, such as self-signed ones, for this channel only.
 	TLSInsecureSkipVerify bool `json:"tls_insecure_skip_verify,omitempty"`
+	// RequestGzip compresses the upstream request body and sends
+	// Content-Encoding: gzip. Opt-in per channel on purpose: OpenAI and most
+	// public APIs answer 400 to a compressed body, while self-hosted gateways
+	// (wb-proxy etc.) decode it and save the whole uplink on large contexts.
+	RequestGzip bool `json:"request_gzip,omitempty"`
+	// ActiveTimeEnabled 打开后才按 ActiveTimeStart/ActiveTimeEnd 限定渠道的
+	// 每日生效时间段，格式 "HH:MM"，按服务器本地时间（生产 TZ=Asia/Shanghai）
+	// 判断，结束时间点不含在内。关闭时渠道一直生效；不支持跨零点，开始时间
+	// 必须早于结束时间。
+	ActiveTimeEnabled bool   `json:"active_time_enabled,omitempty"`
+	ActiveTimeStart   string `json:"active_time_start,omitempty"`
+	ActiveTimeEnd     string `json:"active_time_end,omitempty"`
+	// ActiveTimeRetryFallback 打开后，渠道在时间段外仍可作为「重试兜底」被选中：
+	// 首次选路（包括会话绑定、分组直调）照旧排除，只有重试时才按原优先级参与。
+	ActiveTimeRetryFallback bool `json:"active_time_retry_fallback,omitempty"`
 }
 
 // BindsTaskPlugin reports whether the channel is bound to the task plugin,
@@ -67,6 +84,61 @@ const (
 	HTTPProtocolHTTP1        = "http1"
 	MaxHTTP2ConnectionShards = 8
 )
+
+// ActiveTimeWindow 把 "HH:MM" 时间窗解析成分钟区间 [startMinute, endMinute)。
+// ok=false 表示开关没打开、时间没填、格式非法、或开始不早于结束；这些情况一律按
+// “一直生效”处理，避免一条写坏的配置把渠道整天排除掉。
+func (s ChannelSettings) ActiveTimeWindow() (startMinute, endMinute int, ok bool) {
+	if !s.ActiveTimeEnabled {
+		return 0, 0, false
+	}
+	if strings.TrimSpace(s.ActiveTimeStart) == "" || strings.TrimSpace(s.ActiveTimeEnd) == "" {
+		return 0, 0, false
+	}
+	start, err := parseClockMinute(s.ActiveTimeStart)
+	if err != nil {
+		return 0, 0, false
+	}
+	end, err := parseClockMinute(s.ActiveTimeEnd)
+	if err != nil {
+		return 0, 0, false
+	}
+	if start >= end {
+		return 0, 0, false
+	}
+	return start, end, true
+}
+
+// IsActiveAt 报告 now 时刻是否落在渠道的生效时间窗内。
+func (s ChannelSettings) IsActiveAt(now time.Time) bool {
+	start, end, ok := s.ActiveTimeWindow()
+	if !ok {
+		return true
+	}
+	minute := now.Hour()*60 + now.Minute()
+	return minute >= start && minute < end
+}
+
+// parseClockMinute 解析 "HH:MM"（也接受 "H:MM"），返回距离零点的分钟数。
+func parseClockMinute(value string) (int, error) {
+	value = strings.TrimSpace(value)
+	hourText, minuteText, found := strings.Cut(value, ":")
+	if !found {
+		return 0, fmt.Errorf("invalid clock value %q", value)
+	}
+	hour, err := strconv.Atoi(hourText)
+	if err != nil {
+		return 0, fmt.Errorf("invalid clock value %q", value)
+	}
+	minute, err := strconv.Atoi(minuteText)
+	if err != nil {
+		return 0, fmt.Errorf("invalid clock value %q", value)
+	}
+	if hour < 0 || hour > 23 || minute < 0 || minute > 59 {
+		return 0, fmt.Errorf("invalid clock value %q", value)
+	}
+	return hour*60 + minute, nil
+}
 
 // ValidateHTTPTransport validates save-time HTTP transport channel settings.
 func (s *ChannelSettings) ValidateHTTPTransport() error {

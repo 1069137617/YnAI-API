@@ -203,6 +203,17 @@ describe('local billing expression evaluation', () => {
       source,
     })
   })
+  test('formats duplicated weekday conditions across multiple peak windows', async () => {
+    const translations = createInstance()
+    await translations.init({ lng: 'zh', resources: { zh } })
+    // 乘法形式的两个时段会把同一组 weekday 条件重复两次，整体区间合并会失败；
+    // 必须拆开描述，不能回退成 `weekday(...) < 6` 这类原始表达式。
+    const source =
+      '(hour("Asia/Shanghai") >= 9 && hour("Asia/Shanghai") < 12 && weekday("Asia/Shanghai") >= 1 && weekday("Asia/Shanghai") < 6) && (hour("Asia/Shanghai") >= 14 && hour("Asia/Shanghai") < 18 && weekday("Asia/Shanghai") >= 1 && weekday("Asia/Shanghai") < 6)'
+    expect(formatBillingCondition(source, translations.t, 'zh')).toBe(
+      '周一至周五 09:00至12:00 / 14:00至18:00（Asia/Shanghai）'
+    )
+  })
   test('localizes peak and complement conditions without exposing source code', async () => {
     const translations = createInstance()
     await translations.init({ lng: 'zh', resources: { zh } })

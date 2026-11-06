@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -48,6 +49,20 @@ type RetryParam struct {
 	RequestPath  string
 	Retry        *int
 	resetNextTry bool
+
+	// priorityIndex 是渠道选择实际使用的优先级层级。为空时跟随 Retry，保持
+	// "重试序号＝优先级层级" 的旧语义；同渠道重试只消耗 Retry 预算、不前进
+	// 优先级，此时把它冻结在当前层级。
+	priorityIndex *int
+	// sameChannelRetry 表示下一次预算递增来自同渠道重试，不前进优先级。
+	sameChannelRetry bool
+	// sameChannelID / sameChannelRetries 记录当前渠道已用掉的同渠道重试次数。
+	sameChannelID      int
+	sameChannelRetries int
+	// pinnedChannelID 非 0 时，本次尝试强制复用该渠道。
+	pinnedChannelID int
+	// selectGroup 是上一次选中渠道所属的分组，复用时沿用。
+	selectGroup string
 }
 
 func (p *RetryParam) GetRetry() int {
@@ -57,8 +72,22 @@ func (p *RetryParam) GetRetry() int {
 	return *p.Retry
 }
 
+// GetPriorityIndex 返回渠道选择使用的优先级层级。
+func (p *RetryParam) GetPriorityIndex() int {
+	if p.priorityIndex != nil {
+		return *p.priorityIndex
+	}
+	return p.GetRetry()
+}
+
 func (p *RetryParam) SetRetry(retry int) {
 	p.Retry = &retry
+	// 分组切换等场景会重置预算，此时优先级与同渠道状态一并归零。
+	p.priorityIndex = nil
+	p.sameChannelRetry = false
+	p.sameChannelID = 0
+	p.sameChannelRetries = 0
+	p.pinnedChannelID = 0
 }
 
 func (p *RetryParam) IncreaseRetry() {
@@ -69,11 +98,69 @@ func (p *RetryParam) IncreaseRetry() {
 	if p.Retry == nil {
 		p.Retry = new(int)
 	}
+	priority := p.GetPriorityIndex()
 	*p.Retry++
+	if p.sameChannelRetry {
+		// 同渠道重试：只消耗总预算，优先级停在原层级。
+		p.sameChannelRetry = false
+		p.priorityIndex = &priority
+		return
+	}
+	priority++
+	if priority == p.GetRetry() {
+		p.priorityIndex = nil
+	} else {
+		p.priorityIndex = &priority
+	}
+	p.sameChannelID = 0
+	p.sameChannelRetries = 0
+	p.pinnedChannelID = 0
 }
 
 func (p *RetryParam) ResetRetryNextTry() {
 	p.resetNextTry = true
+}
+
+// PrepareNextAttempt 决定下一次重试是否继续落在同一个渠道上。
+// maxSameChannelRetries 为 0 时保持旧行为：每次重试都前进一个优先级层级。
+func (p *RetryParam) PrepareNextAttempt(channelID int, willRetry bool, maxSameChannelRetries int) {
+	p.pinnedChannelID = 0
+	p.sameChannelRetry = false
+	if !willRetry || channelID == 0 || maxSameChannelRetries <= 0 {
+		p.sameChannelID = 0
+		p.sameChannelRetries = 0
+		return
+	}
+	if p.sameChannelID != channelID {
+		p.sameChannelID = channelID
+		p.sameChannelRetries = 0
+	}
+	if p.sameChannelRetries >= maxSameChannelRetries {
+		return
+	}
+	p.sameChannelRetries++
+	p.sameChannelRetry = true
+	p.pinnedChannelID = channelID
+}
+
+// PinnedChannelID 返回本次尝试要复用的渠道，0 表示正常选择。
+func (p *RetryParam) PinnedChannelID() int {
+	return p.pinnedChannelID
+}
+
+// ClearPinnedChannel 在待复用渠道已不可用时退回正常选择。
+func (p *RetryParam) ClearPinnedChannel() {
+	p.pinnedChannelID = 0
+}
+
+// SetSelectGroup 记录上一次选中渠道时的分组，供同渠道重试复用。
+func (p *RetryParam) SetSelectGroup(group string) {
+	p.selectGroup = group
+}
+
+// GetSelectGroup 返回上一次选中渠道时的分组。
+func (p *RetryParam) GetSelectGroup() string {
+	return p.selectGroup
 }
 
 // CacheGetRandomSatisfiedChannel tries to get a random channel that satisfies the requirements.
@@ -139,7 +226,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			autoGroup := autoGroups[i]
 			// Calculate priorityRetry for current group
 			// 计算当前分组的 priorityRetry
-			priorityRetry := param.GetRetry()
+			priorityRetry := param.GetPriorityIndex()
 			// If moved to a new group, reset priorityRetry and update startRetryIndex
 			// 如果切换到新分组，重置 priorityRetry 并更新 startRetryIndex
 			if i > startGroupIndex {
@@ -171,12 +258,12 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 
 			// Prepare state for next retry
 			// 为下一次重试准备状态
-			if crossGroupRetry && priorityRetry >= common.RetryTimes {
+			if crossGroupRetry && param.GetRetry() >= common.RetryTimes {
 				// Current group has exhausted all retries, prepare to switch to next group
 				// This request still uses current group, but next retry will use next group
 				// 当前分组已用完所有重试次数，准备切换到下一个分组
 				// 本次请求仍使用当前分组，但下次重试将使用下一个分组
-				logger.LogDebug(param.Ctx, "Current group %s retries exhausted (priorityRetry=%d >= RetryTimes=%d), preparing switch to next group for next retry", autoGroup, priorityRetry, common.RetryTimes)
+				logger.LogDebug(param.Ctx, "Current group %s retries exhausted (retries=%d >= RetryTimes=%d, priority=%d), preparing switch to next group for next retry", autoGroup, param.GetRetry(), common.RetryTimes, priorityRetry)
 				common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
 				// Reset retry counter so outer loop can continue for next group
 				// 重置重试计数器，以便外层循环可以为下一个分组继续
@@ -193,7 +280,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		channel, err = model.GetRandomSatisfiedChannel(
 			param.TokenGroup,
 			param.ModelName,
-			param.GetRetry(),
+			param.GetPriorityIndex(),
 			filters,
 		)
 		if err != nil {
@@ -296,6 +383,11 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		if channel.Status != common.ChannelStatusEnabled {
 			return nil, "", pinnedChannelUnavailable(pin, http.StatusForbidden, i18n.MsgDistributorChannelDisabled)
 		}
+		// 不在每天生效时间段内的渠道按禁用处理：首次（含直调）直接报错，
+		// 只有重试且渠道开了「重试兜底」开关时才放行。
+		if !channel.IsActiveAt(time.Now()) && !(retry != nil && retry.GetRetry() > 0 && channel.AllowRetryFallback()) {
+			return nil, "", &ChannelSelectError{StatusCode: http.StatusForbidden, Message: "channel_not_active_now"}
+		}
 		if ok, kind := model.ChannelSatisfiesFilters(channel, modelName, constraints.Filters); !ok {
 			return nil, "", &ChannelSelectError{
 				StatusCode: http.StatusBadRequest, Code: types.ErrorCode(kind), MessageID: i18n.MsgDistributorNoAvailableChannel,
@@ -314,7 +406,8 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			affinityUsable := false
 			preferred, err := model.CacheGetChannel(preferredChannelID)
 			affinitySatisfied := false
-			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled {
+			// 不在生效时间段内的绑定渠道按禁用处理：绑定会被清掉，改走正常选路。
+			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && preferred.IsActiveAt(time.Now()) {
 				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
 			}
 			if affinitySatisfied {

@@ -18,7 +18,11 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
 
-import type { PerformanceMetricsData, PerfSummaryAllData } from './types'
+import type {
+  PerfCacheHitData,
+  PerformanceMetricsData,
+  PerfSummaryAllData,
+} from './types'
 
 export async function getPerfMetricsSummary(
   hours = 24,
@@ -36,6 +40,19 @@ export async function getPerfMetrics(
   hours = 24
 ): Promise<PerformanceMetricsData> {
   const res = await api.get<PerformanceMetricsData>('/api/perf-metrics', {
+    params: {
+      model: modelName,
+      hours,
+    },
+  })
+  return res.data
+}
+
+export async function getPerfCacheHit(
+  modelName: string,
+  hours = 24
+): Promise<PerfCacheHitData> {
+  const res = await api.get<PerfCacheHitData>('/api/perf-metrics/cache-hit', {
     params: {
       model: modelName,
       hours,

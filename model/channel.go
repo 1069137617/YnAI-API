@@ -57,6 +57,17 @@ type Channel struct {
 
 	// cache info
 	Keys []string `json:"-" gorm:"-"`
+	// ActiveWindow 是解析后的每天生效时间段 [开始分钟, 结束分钟)；nil 表示一直生效。
+	// 由 InitChannelCache / GetChannel 预先解析，避免选路时反复解析 settings JSON。
+	ActiveWindow *[2]int `json:"-" gorm:"-"`
+	// activeWindowResolved 标记 ActiveWindow 是否已按 settings JSON 计算过。
+	activeWindowResolved bool
+	// activeTimeRetryFallback 表示时间段外是否允许作为重试兜底（settings 里的开关）。
+	activeTimeRetryFallback bool
+	// ActiveTimeInactive / ActiveTimeWindowText 是后台展示用的派生字段（不落库）：
+	// 渠道当前是否因不在生效时间段而处于禁用状态，以及生效时间段文本。
+	ActiveTimeInactive   bool   `json:"active_time_inactive,omitempty" gorm:"-"`
+	ActiveTimeWindowText string `json:"active_time_window,omitempty" gorm:"-"`
 }
 
 const ChannelStatusReasonAllKeysDisabled = "All keys are disabled"

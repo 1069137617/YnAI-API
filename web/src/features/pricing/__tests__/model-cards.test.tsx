@@ -181,6 +181,7 @@ describe('model cards', () => {
         onClick={vi.fn()}
         perf={{
           avg_latency_ms: 1200,
+          avg_ttft_ms: 1200,
           avg_tps: 42,
           success_rate: 50,
           recent_success_series: [
@@ -206,6 +207,7 @@ describe('model cards', () => {
             {
               model_name: 'active-model',
               avg_latency_ms: 1200,
+          avg_ttft_ms: 1200,
               avg_tps: 42,
               success_rate: 99.8,
               recent_success_series: [{ ts: 7200, success_rate: 0 }],
@@ -328,7 +330,8 @@ describe('model cards', () => {
         <ModelCard
           model={pricingModel()}
           onClick={vi.fn()}
-          perf={{ avg_latency_ms: 1200, avg_tps: 42, success_rate }}
+          perf={{ avg_latency_ms: 1200,
+          avg_ttft_ms: 1200, avg_tps: 42, success_rate }}
         />
       )
       const metrics = screen.getByLabelText(
@@ -690,6 +693,7 @@ describe('model cards', () => {
         onClick={vi.fn()}
         perf={{
           avg_latency_ms: 1200,
+          avg_ttft_ms: 1200,
           avg_tps: 42,
           success_rate: 100,
           window_start: currentHourStart - 23 * 3600,
@@ -722,6 +726,7 @@ describe('model cards', () => {
         onClick={vi.fn()}
         perf={{
           avg_latency_ms: 1200,
+          avg_ttft_ms: 1200,
           avg_tps: 42,
           success_rate: 50,
           window_start: windowStart,
@@ -767,6 +772,7 @@ describe('model cards', () => {
         onClick={vi.fn()}
         perf={{
           avg_latency_ms: 1200,
+          avg_ttft_ms: 1200,
           avg_tps: 42,
           success_rate: 100,
           recent_success_series: recentSeries,
@@ -795,6 +801,7 @@ describe('model cards', () => {
           onClick={vi.fn()}
           perf={{
             avg_latency_ms: 1200,
+          avg_ttft_ms: 1200,
             avg_tps: 42,
             success_rate: 100,
             recent_success_series: series,
@@ -821,6 +828,7 @@ describe('model cards', () => {
         onClick={vi.fn()}
         perf={{
           avg_latency_ms: 1200,
+          avg_ttft_ms: 1200,
           avg_tps: 42,
           success_rate: 80,
           window_start: currentHourStart - 47 * 3600,

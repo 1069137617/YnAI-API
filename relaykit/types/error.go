@@ -91,6 +91,7 @@ type NewAPIError struct {
 	Err            error
 	RelayError     any
 	skipRetry      bool
+	forceRetry     bool
 	recordErrorLog *bool
 	errorType      ErrorType
 	errorCode      ErrorCode
@@ -386,6 +387,22 @@ func IsSkipRetryError(err *NewAPIError) bool {
 func ErrOptionWithSkipRetry() NewAPIErrorOptions {
 	return func(e *NewAPIError) {
 		e.skipRetry = true
+	}
+}
+
+// IsForceRetry 表示上游给的状态码本身不可重试，但错误体明确说明是上游瞬时故障
+// （例如“首字超时，可直接重试”）。这类失败按可重试处理，避免把上游抖动直接
+// 丢给客户端；是否真的还有重试预算仍由 DecideRelayRetry 决定。
+func IsForceRetry(err *NewAPIError) bool {
+	if err == nil {
+		return false
+	}
+	return err.forceRetry
+}
+
+func ErrOptionWithForceRetry() NewAPIErrorOptions {
+	return func(e *NewAPIError) {
+		e.forceRetry = true
 	}
 }
 

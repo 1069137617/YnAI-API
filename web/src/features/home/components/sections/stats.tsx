@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import { useRef, useEffect, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { cn } from '@/lib/utils'
+
 interface CounterProps {
   end: number
   suffix?: string
@@ -105,18 +107,23 @@ export function Stats(_props: StatsProps) {
   ]
 
   return (
-    <div className='border-border/40 bg-muted/10 relative z-10 border-y'>
-      <div className='mx-auto max-w-6xl px-6 py-10 md:py-12'>
-        <div className='grid grid-cols-2 gap-8 md:grid-cols-4 md:gap-12'>
-          {stats.map((s) => (
+    <div className='relative z-10 px-6'>
+      <div className='mx-auto max-w-6xl'>
+        <div className='border-border/60 bg-card/60 grid grid-cols-2 overflow-hidden rounded-2xl border md:grid-cols-4'>
+          {stats.map((s, index) => (
             <div
               key={s.label}
-              className='flex flex-col items-center text-center'
+              className={cn(
+                'border-border/60 px-5 py-6',
+                index < 2 && 'border-b md:border-b-0',
+                index % 2 === 1 && 'border-l',
+                index > 0 && 'md:border-l'
+              )}
             >
               <span className='text-2xl font-bold tracking-tight md:text-3xl'>
                 <Counter end={s.end} suffix={s.suffix} decimals={s.decimals} />
               </span>
-              <span className='text-muted-foreground mt-1.5 text-xs'>
+              <span className='text-muted-foreground mt-1.5 block text-xs'>
                 {s.label}
               </span>
             </div>

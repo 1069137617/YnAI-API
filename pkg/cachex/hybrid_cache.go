@@ -128,6 +128,26 @@ func (c *HybridCache[V]) SetWithTTL(key string, v V, ttl time.Duration) error {
 	return nil
 }
 
+// TTL 返回 key 的剩余存活时间。found 为 false 表示 key 不存在、没有过期时间，
+// 或当前只用了内存缓存（hot 缓存不暴露剩余时间，调用方应回退到自己的默认 TTL）。
+func (c *HybridCache[V]) TTL(key string) (remaining time.Duration, found bool, err error) {
+	full := c.ns.FullKey(key)
+	if full == "" || !c.redisOn() {
+		return 0, false, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), defaultRedisOpTimeout)
+	defer cancel()
+	ttl, err := c.redis.TTL(ctx, full).Result()
+	if err != nil {
+		return 0, false, err
+	}
+	// Redis 对没有过期时间的 key 返回 -1，对不存在的 key 返回 -2。
+	if ttl <= 0 {
+		return 0, false, nil
+	}
+	return ttl, true, nil
+}
+
 // Keys returns keys with valid values. In Redis, it returns all matching keys.
 func (c *HybridCache[V]) Keys() ([]string, error) {
 	if c.redisOn() {

@@ -62,6 +62,7 @@ import { truncateText } from '@/lib/utils'
 
 import { getCodexUsage, updateChannelBalance } from '../api'
 import {
+  CHANNEL_STATUS,
   CHANNEL_STATUS_CONFIG,
   CHANNEL_TYPE_TASK_PLUGIN,
   CHANNEL_TYPE_VLLM,
@@ -993,6 +994,34 @@ export function useChannelsColumns(
               ? `${t(config.label)} (${enabledCount}/${keySize})`
               : t(config.label)
 
+          // 不在每天生效时间段内：数据库里仍是启用，但对外表现为禁用。
+          if (status === CHANNEL_STATUS.ENABLED && channel.active_time_inactive) {
+            return (
+              <TooltipProvider delay={100}>
+                <Tooltip>
+                  <TooltipTrigger render={<span />}>
+                    <StatusBadge
+                      label={t('Disabled')}
+                      variant='neutral'
+                      size='sm'
+                      copyable={false}
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent side='top' className='max-w-xs'>
+                    <div className='space-y-1 text-xs'>
+                      <div>{t('Outside the active time window')}</div>
+                      {channel.active_time_window && (
+                        <div>
+                          {t('Window:')} {channel.active_time_window}
+                        </div>
+                      )}
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            )
+          }
+
           // Auto-disabled: show reason and time tooltip
           if (status === 3) {
             let statusReason = ''
@@ -1058,11 +1087,13 @@ export function useChannelsColumns(
             return true
           }
           const status = row.getValue(id) as number
+          const inactiveByWindow =
+            (row.original as Channel).active_time_inactive === true
           if (value.includes('enabled')) {
-            return status === 1
+            return status === 1 && !inactiveByWindow
           }
           if (value.includes('disabled')) {
-            return status !== 1
+            return status !== 1 || inactiveByWindow
           }
           return false
         },
