@@ -32,6 +32,7 @@ import { resolveModelProvider } from '@/lib/model-provider'
 import { cn } from '@/lib/utils'
 
 import { isResponseModelMismatch } from '../lib/response-model'
+import { useResponseModelDiagnosticsVisible } from '../lib/use-response-model-diagnostics'
 import type { LogOtherData } from '../types'
 import { DetailRow } from './dialogs/log-detail-layout'
 
@@ -92,7 +93,9 @@ function ModelBadgeContent(props: ModelBadgeProps & { copyable: boolean }) {
 
 export function ModelBadge(props: ModelBadgeProps) {
   const { t } = useTranslation()
-  const mismatch = isResponseModelMismatch(props.responseModel)
+  const diagnosticsVisible = useResponseModelDiagnosticsVisible()
+  const mismatch =
+    diagnosticsVisible && isResponseModelMismatch(props.responseModel)
   const responseModelLabel =
     mismatch && props.responseModel
       ? t('Response model: {{model}}', {
@@ -100,8 +103,9 @@ export function ModelBadge(props: ModelBadgeProps) {
         })
       : ''
   const modelLabel = `${t('Model')}: ${props.modelName}${responseModelLabel ? `, ${responseModelLabel}` : ''}`
-  const hasDetails =
-    !!props.actualModel ||
+  // 非管理员看不到响应模型诊断，因此也不把响应模型明细作为展开入口。
+  const hasResponseDetails =
+    diagnosticsVisible &&
     !!(
       props.responseModel &&
       (mismatch ||
@@ -111,6 +115,7 @@ export function ModelBadge(props: ModelBadgeProps) {
           props.responseModel.upstream_model !==
             props.responseModel.requested_model))
     )
+  const hasDetails = !!props.actualModel || hasResponseDetails
 
   if (!hasDetails) {
     if (props.onInspect) {
@@ -177,7 +182,7 @@ export function ModelBadge(props: ModelBadgeProps) {
         {content}
       </PopoverTrigger>
       <PopoverContent className='w-96 max-w-[calc(100vw-2rem)]'>
-        {props.responseModel ? (
+        {diagnosticsVisible && props.responseModel ? (
           <ResponseModelDetails observation={props.responseModel} />
         ) : (
           <div className='space-y-2'>
@@ -208,7 +213,12 @@ export function ResponseModelDetails(props: {
   observation: NonNullable<LogOtherData['response_model']>
 }) {
   const { t } = useTranslation()
-  const mismatch = isResponseModelMismatch(props.observation)
+  const diagnosticsVisible = useResponseModelDiagnosticsVisible()
+  const mismatch =
+    diagnosticsVisible && isResponseModelMismatch(props.observation)
+
+  // 响应模型诊断（含三模型明细）仅管理员可见。
+  if (!diagnosticsVisible) return null
 
   return (
     <div className='min-w-0 space-y-2'>

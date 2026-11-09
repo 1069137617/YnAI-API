@@ -39,6 +39,7 @@ import {
   logTokenName,
   parseLogOther,
 } from '../lib/format'
+import { useResponseModelDiagnosticsVisible } from '../lib/use-response-model-diagnostics'
 import {
   getLogTypeConfig,
   isDisplayableLogType,
@@ -70,6 +71,7 @@ export function CommonLogMobileCard<TData>(props: {
 }) {
   const { t } = useTranslation()
   const context = useUsageLogsContext()
+  const responseModelDiagnosticsVisible = useResponseModelDiagnosticsVisible()
   const [selectedField, setSelectedField] = useState<FieldName | null>(null)
   const log = props.log
   const other = parseLogOther(log.other)
@@ -354,11 +356,13 @@ export function CommonLogMobileCard<TData>(props: {
             <p className='bg-muted rounded-lg p-4 text-base [overflow-wrap:anywhere] whitespace-pre-wrap'>
               {activeField.value}
             </p>
-            {selectedField === 'model' && model.responseModel && (
-              <ResponseModelDetails observation={model.responseModel} />
-            )}
+            {responseModelDiagnosticsVisible &&
+              selectedField === 'model' &&
+              model.responseModel && (
+                <ResponseModelDetails observation={model.responseModel} />
+              )}
             {selectedField === 'model' &&
-              !model.responseModel &&
+              (!model.responseModel || !responseModelDiagnosticsVisible) &&
               model.actualModel && (
                 <div className='space-y-2'>
                   <p className='text-muted-foreground'>{t('Actual Model')}</p>

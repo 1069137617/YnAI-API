@@ -18,15 +18,25 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 
 import {
   categorizeModels,
   getModelCategory,
 } from '@/features/channels/lib/model-categories'
 import { getLobeIconNames } from '@/lib/lobe-icon'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { ModelBadge } from '../model-badge'
+
+beforeEach(() => {
+  useAuthStore.getState().auth.setUser({
+    id: 1,
+    username: 'tester',
+    role: ROLE.ADMIN,
+  })
+})
 
 const providers = [
   {
@@ -347,6 +357,27 @@ it('opens the mismatch evidence with the keyboard and shows all three models', a
   expect(
     screen.getByText(/this warning alone does not prove model substitution/)
   ).toBeVisible()
+})
+
+it('hides response model diagnostics from non-admin users', () => {
+  useAuthStore.getState().auth.setUser({
+    id: 2,
+    username: 'member',
+    role: ROLE.USER,
+  })
+  render(
+    <ModelBadge
+      modelName='requested-model'
+      responseModel={{
+        requested_model: 'requested-model',
+        upstream_model: 'mapped-model',
+        returned_model: 'unexpected-model',
+      }}
+    />
+  )
+  expect(screen.queryByText(/^Response model:/)).not.toBeInTheDocument()
+  expect(screen.queryByText('mapped-model')).not.toBeInTheDocument()
+  expect(screen.queryByText('Request Model')).not.toBeInTheDocument()
 })
 
 it.each([false, true])(
