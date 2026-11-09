@@ -17,7 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { PricingModel } from '../types'
-import { hasTaskUsageSchema, isDynamicPricingModel } from './dynamic-price'
+import {
+  hasTaskUsageSchema,
+  isDynamicPricingModel,
+  isFlatTokenPricingModel,
+} from './dynamic-price'
 import { isTokenBasedModel } from './model-helpers'
 
 export type BillingModeLabelKey =
@@ -32,6 +36,8 @@ export function getBillingModeLabelKey(
   // Task-usage models badge as one business category; the metering unit
   // ($/1M token, $/credit, $/second) is already carried by the price line.
   if (hasTaskUsageSchema(model)) return 'Task billing'
+  // 单档、无条件的纯 Token 表达式等价于按量计费，不显示“动态计费”。
+  if (isFlatTokenPricingModel(model)) return 'Token-based'
   if (isDynamicPricingModel(model)) return 'Dynamic Pricing'
   if (isTokenBasedModel(model)) return 'Token-based'
   return 'Per Request'

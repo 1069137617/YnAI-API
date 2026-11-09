@@ -29,6 +29,7 @@ import {
   getDynamicPricingTiers,
   getTaskUsagePriceUnitLabelKey,
   hasTaskUsageSchema,
+  isFlatTokenPricingModel,
   isUnconfiguredTaskUsageModel,
 } from '../lib/dynamic-price'
 import { isTokenBasedModel } from '../lib/model-helpers'
@@ -468,7 +469,7 @@ describe('task dynamic pricing', () => {
           billing_expr: 'tier("base", p * 2 + c * 8)',
         })
       ),
-      'Dynamic Pricing'
+      'Token-based'
     )
     assert.equal(getBillingModeLabelKey(pricingModel({})), 'Token-based')
     assert.equal(
@@ -796,5 +797,82 @@ describe('shared plugin price summaries', () => {
       total: 3,
       formatted: '$3',
     })
+  })
+})
+
+describe('flat token pricing detection', () => {
+  test('treats a single unconditional token tier as token-based billing', () => {
+    expect(
+      isFlatTokenPricingModel(
+        pricingModel({
+          billing_mode: 'tiered_expr',
+          billing_expr: 'tier("base", p * 2 + c * 8)',
+        })
+      )
+    ).toBe(true)
+    expect(
+      isFlatTokenPricingModel(
+        pricingModel({
+          billing_mode: 'tiered_expr',
+          billing_expr: 'tier("base", p * 2 + c * 8 + cr * 0.5)',
+        })
+      )
+    ).toBe(true)
+    expect(
+      getBillingModeLabelKey(
+        pricingModel({
+          billing_mode: 'tiered_expr',
+          billing_expr: 'tier("base", p * 2 + c * 8)',
+        })
+      )
+    ).toBe('Token-based')
+  })
+
+  test.each([
+    [
+      'tiered conditions',
+      'len < 1000 ? tier("short", p * 2 + c * 8) : tier("long", p * 4 + c * 16)',
+    ],
+    [
+      'request rules',
+      'tier("base", p * 2 + c * 8) * (header("x-rule") == "a" ? 2 : 1)',
+    ],
+    [
+      'time pricing',
+      'hour("UTC") < 12 ? tier("day", p * 2 + c * 8) : tier("night", p * 1 + c * 4)',
+    ],
+    ['fixed per-request price', 'tier("base", fixed(0.01))'],
+  ])('keeps %s dynamic', (_name, expression) => {
+    expect(
+      isFlatTokenPricingModel(
+        pricingModel({ billing_mode: 'tiered_expr', billing_expr: expression })
+      )
+    ).toBe(false)
+  })
+
+  test('ignores task usage and plugin variants', () => {
+    expect(
+      isFlatTokenPricingModel(
+        pricingModel({
+          billing_mode: 'tiered_expr',
+          billing_expr: 'tier("base", u("seconds") * 0.4)',
+          billing_usage_schema: { seconds: { type: 'number', unit: 'second' } },
+        })
+      )
+    ).toBe(false)
+    expect(
+      isFlatTokenPricingModel(
+        pricingModel({
+          billing_plugin_variants: [
+            {
+              plugin_key: 'alpha',
+              plugin_name: 'Alpha',
+              billing_expr: 'tier("base", p * 2 + c * 8)',
+              billing_usage_schema: {},
+            },
+          ],
+        })
+      )
+    ).toBe(false)
   })
 })

@@ -664,3 +664,49 @@ it('shows provider count, price range and missing-price status in both list and 
   expect(screen.getByText('0.4 – 0.8/s')).toBeVisible()
   expect(screen.getByText('$0.4 – $0.8')).toBeVisible()
 })
+
+const flatModel: PricingModel = {
+  id: 2,
+  model_name: 'flat-token-model',
+  quota_type: 0,
+  model_ratio: 1,
+  completion_ratio: 1,
+  enable_groups: ['default'],
+  billing_mode: 'tiered_expr',
+  billing_expr: 'tier("base", p * 2 + c * 8)',
+}
+
+it('shows a flat single-tier token expression as token-based instead of dynamic', () => {
+  render(<ModelCard model={flatModel} onClick={vi.fn()} />)
+  expect(screen.getByText('Token-based')).toBeVisible()
+  expect(screen.queryByText('Dynamic Pricing')).not.toBeInTheDocument()
+  expect(screen.getByText('Input')).toBeVisible()
+  expect(screen.getByText('Output')).toBeVisible()
+})
+
+it('hides the dynamic pricing breakdown for flat token expressions', () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(client)
+  render(
+    <QueryClientProvider client={client}>
+      <ModelDetailsContent
+        model={flatModel}
+        groupRatio={{ default: 1 }}
+        usableGroup={{ default: { desc: '', ratio: 1 } }}
+        endpointMap={{}}
+        autoGroups={[]}
+        priceRate={1}
+        usdExchangeRate={7}
+        tokenUnit='M'
+      />
+    </QueryClientProvider>
+  )
+  expect(screen.queryByText('Dynamic Pricing')).not.toBeInTheDocument()
+  expect(
+    screen.queryByText('Prices vary by usage tier and request conditions')
+  ).not.toBeInTheDocument()
+  expect(screen.getByText('Base Price')).toBeVisible()
+})

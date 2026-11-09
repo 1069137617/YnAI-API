@@ -74,6 +74,7 @@ import {
   getDynamicPricingTiers,
   getTaskUsageQuantityUnitLabelKey,
   isDynamicPricingModel,
+  isFlatTokenPricingModel,
   isUnconfiguredTaskUsageModel,
   type DynamicPriceEntry,
 } from '../lib/dynamic-price'
@@ -1212,7 +1213,8 @@ function ProviderGroupPricingSection(
                     `${group}-${tier.label}-${tierIndex}`
                   }
                   columns={[
-                    ...(hasSimpleTaskPricing(props.model)
+                    ...(hasSimpleTaskPricing(props.model) ||
+                    isFlatTokenPricingModel(props.model)
                       ? []
                       : [
                           {
@@ -1474,7 +1476,9 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
 
   const isDynamic =
     props.model.billing_mode === 'tiered_expr' &&
-    Boolean(props.model.billing_expr)
+    Boolean(props.model.billing_expr) &&
+    // 单档无条件的纯 Token 表达式按普通按量计费展示，不再重复阶梯明细。
+    !isFlatTokenPricingModel(props.model)
 
   const simpleTaskPricing = hasSimpleTaskPricing(props.model)
   const taskTiers = getTaskPricingDisplayTiers(

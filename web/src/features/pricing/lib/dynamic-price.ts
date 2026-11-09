@@ -151,6 +151,42 @@ export function isDynamicPricingModel(model: PricingModel): boolean {
   return model.billing_mode === 'tiered_expr' && Boolean(model.billing_expr)
 }
 
+/**
+ * 判断“动态计费”表达式是否其实只是普通的按 Token 计费：
+ * 只有一档、没有任何档位条件、没有请求规则、没有时间定价，
+ * 并且这一档只包含 Token 价格字段。
+ *
+ * 这类模型（如 tier("base", p * 2 + c * 8)）在模型广场应按“按量计费”
+ * 展示，而不是显示为“动态计费”。
+ */
+export function isFlatTokenPricingModel(model: PricingModel): boolean {
+  // 插件变体按渠道区分价格，仍属于动态计费。
+  if (model.billing_plugin_variants?.length) return false
+  if (!isDynamicPricingModel(model)) return false
+  if (isTaskUsagePricingModel(model)) return false
+  if (hasDynamicRequestRules(model)) return false
+
+  const { billingExpr } = splitBillingExprAndRequestRules(
+    model.billing_expr || ''
+  )
+  // hour()/weekday() 等时间定价是真正的动态计费。
+  if (getCurrentTimePricingTiers(billingExpr, new Date()) !== null) {
+    return false
+  }
+
+  const tiers = parseTiersFromExpr(billingExpr)
+  if (tiers.length !== 1) return false
+
+  const tier = tiers[0]
+  if (tier.billingUnit === 'request') return false
+  if (tier.conditions.length > 0 || tier.conditionText) return false
+
+  return BILLING_PRICING_VARS.some((variable) => {
+    if (!variable.field) return false
+    return Number.isFinite(Number(tier[variable.field]))
+  })
+}
+
 export function hasTaskUsageSchema(model: PricingModel): boolean {
   return Object.keys(model.billing_usage_schema ?? {}).length > 0
 }
