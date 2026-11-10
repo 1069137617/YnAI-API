@@ -568,7 +568,10 @@ function tryParseRuleGroupFactor(part: string): RequestRuleGroup | null {
 
   const conditions = tryParseRequestConditions(m[1])
   if (!conditions) return null
-  return { conditions, multiplier: m[2] }
+  // 保留条件原文，展示层才能像结算 trace 一样把它整段交给
+  // formatBillingCondition 格式化成「周一至周五 09:00–12:00」；
+  // 只靠结构化 conditions 逐条拼接会退化成「小时 9:00~12:00」。
+  return { conditions, multiplier: m[2], conditionText: m[1].trim() }
 }
 
 export function requestRuleGroupsFromTrace(
