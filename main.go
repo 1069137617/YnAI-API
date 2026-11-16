@@ -366,11 +366,11 @@ func InitResources() error {
 		if err := model.MigrateRetiredFrontendOptions(); err != nil {
 			common.SysError(common.LogText("failed to migrate retired frontend options: %s", err.Error()))
 		}
-		// yn: 不调用 model.MigrateSensitiveWords()。上游 rc.49 把内建敏感词检查
-		// 退役成了 request-filter 插件实例，那一步会删掉 CheckSensitiveEnabled /
-		// SensitiveWords 等选项；本 fork 保留内建检查（relay/request_billing.go），
-		// 选项必须留在库里，否则线上敏感词过滤会静默失效。
-		// 若将来改为插件方案，在这里恢复该调用即可。
+		// yn: 与上游一致，把旧的内建敏感词选项迁移成一个全局 request-filter
+		// 插件实例后删除选项。迁移是单向的：回滚到旧版本必须先恢复 options 行。
+		if err := model.MigrateSensitiveWords(); err != nil {
+			common.SysError(common.LogText("failed to migrate sensitive words: %s", err.Error()))
+		}
 	}
 	model.InitOptionMap()
 

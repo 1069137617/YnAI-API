@@ -7800,12 +7800,6 @@
     "Dropped {{count}} lines": "丢弃 {{count}} 行",
     "WebSocket live tail": "WebSocket 实时推送",
     "By clicking sign in, you agree to our": "点击登录即表示您同意我们的",
-    "By creating an account, you agree to our": "创建账户即表示您同意我们的",
-    "Request checks": "请求检查",
-    "Request text filtering": "请求文本过滤",
-    "Enable filtering": "启用过滤",
-    "Inspect user prompts": "检查用户提示",
-    "Blocked keywords": "已阻止的关键词",
-    "Enter one keyword per line": "每行输入一个关键词"
+    "By creating an account, you agree to our": "创建账户即表示您同意我们的"
   }
 }
