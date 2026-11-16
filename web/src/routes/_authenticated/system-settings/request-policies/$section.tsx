@@ -25,6 +25,8 @@ export const Route = createFileRoute(
   '/_authenticated/system-settings/request-policies/$section'
 )({
   beforeLoad: ({ params }) => {
+    // yn: filtering 分区仍然存在（内建敏感词检查，上游 rc.49 才把它改成
+    // request-processing 的插件实例），所以不走上游那条跳转。
     if (!(POLICY_SECTION_IDS as readonly string[]).includes(params.section)) {
       throw redirect({
         to: '/system-settings/request-policies/$section',
