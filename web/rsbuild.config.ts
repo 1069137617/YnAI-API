@@ -16,12 +16,13 @@ export default defineConfig(({ envMode }) => {
     'http://localhost:3000'
 
   const isProd = envMode === 'production'
+  // ws: true 让开发服务器的 /api 代理能透传 WebSocket 升级（实时日志面板用）。
   const devProxy = Object.fromEntries(
     (['/api', '/v1', '/mj', '/pg'] as const).map((key) => [
       key,
-      { target: serverUrl, changeOrigin: true },
+      { target: serverUrl, changeOrigin: true, ws: key === '/api' },
     ])
-  ) as Record<string, { target: string; changeOrigin: boolean }>
+  ) as Record<string, { target: string; changeOrigin: boolean; ws: boolean }>
 
   return {
     plugins: [pluginReact(), pluginTailwindcss({ optimize: false })],

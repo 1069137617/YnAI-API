@@ -7403,6 +7403,26 @@
     "Zhipu": "智谱",
     "Zhipu GLM": "智谱GLM",
     "Zhipu V4": "智谱 V4",
-    "Zoom": "缩放"
+    "Zoom": "缩放",
+    "Live Logs": "实时日志",
+    "Server log stream from this instance, pushed in real time.": "当前实例的服务端日志，实时推送。",
+    "Search logs": "搜索日志",
+    "Filter levels": "级别过滤",
+    "Pause": "暂停",
+    "Resume": "继续",
+    "Reconnect": "重连",
+    "Live": "实时",
+    "Connecting…": "连接中…",
+    "Reconnecting…": "重连中…",
+    "Paused": "已暂停",
+    "Disconnected": "已断开",
+    "Waiting for log output…": "等待日志输出…",
+    "Live stream is paused.": "实时日志已暂停。",
+    "{{count}} new lines": "{{count}} 条新日志",
+    "Jump to latest": "跳到最新",
+    "Showing {{visible}} of {{total}} lines": "显示 {{visible}} / {{total}} 行",
+    "Only the latest {{count}} lines are rendered": "仅渲染最近 {{count}} 行",
+    "Dropped {{count}} lines": "丢弃 {{count}} 行",
+    "WebSocket live tail": "WebSocket 实时推送"
   }
 }

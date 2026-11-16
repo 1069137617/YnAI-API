@@ -17,11 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { SystemTaskFilters } from '@/features/system-settings/types'
-import { api } from '@/lib/api'
+import { api, getFreshAuthHeaders } from '@/lib/api'
 
 import type {
   SystemInstanceDeleteResponse,
   SystemInstanceListResponse,
+  SystemLogRecentResponse,
   SystemTaskHistoryDeleteResponse,
 } from './types'
 
@@ -52,6 +53,42 @@ export async function deleteSystemTaskHistory(
   const res = await api.delete<SystemTaskHistoryDeleteResponse>(
     '/api/system-task/history',
     { params: filters }
+  )
+  return res.data
+}
+
+// ============================================================================
+// Live logs
+// ============================================================================
+
+// 后端 middleware.DashboardWebSocketTokenProtocolPrefix 必须保持一致。
+export const SYSTEM_LOG_SOCKET_PROTOCOL_PREFIX = 'newapi-dash-token.'
+
+export function systemLogSocketUrl() {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  return `${protocol}//${window.location.host}/api/system-info/logs/ws`
+}
+
+/**
+ * 取出当前可用的仪表盘访问令牌。WebSocket 握手不能自定义请求头，只能把令牌
+ * 塞进 Sec-WebSocket-Protocol 子协议，因此这里需要和 REST 请求用同一份令牌。
+ */
+export async function getSystemLogStreamToken() {
+  const headers = await getFreshAuthHeaders()
+  return (headers.Authorization ?? '').replace(/^Bearer\s+/i, '')
+}
+
+/**
+ * 轮询兜底：按游标增量拉取日志行。反代挡住 WebSocket 升级时由前端自动启用。
+ */
+export async function getRecentSystemLogs(afterSeq: number, limit = 300) {
+  const res = await api.get<SystemLogRecentResponse>(
+    '/api/system-info/logs/recent',
+    {
+      params: { after_seq: afterSeq, limit },
+      // 轮询不能被 GET 去重合并，否则会拿到上一轮的响应。
+      disableDuplicate: true,
+    }
   )
   return res.data
 }

@@ -63,9 +63,11 @@ func SetupLogger() {
 		currentLogFile = fd
 		currentLogPathMu.Unlock()
 
+		// 日志流 writer 必须一起串进来，否则轮转日志文件后实时日志面板就断流了。
+		streamOut, streamErr := StreamWriters()
 		common.LogWriterMu.Lock()
-		gin.DefaultWriter = io.MultiWriter(os.Stdout, fd)
-		gin.DefaultErrorWriter = io.MultiWriter(os.Stderr, fd)
+		gin.DefaultWriter = io.MultiWriter(os.Stdout, fd, streamOut)
+		gin.DefaultErrorWriter = io.MultiWriter(os.Stderr, fd, streamErr)
 		if oldFile != nil {
 			_ = oldFile.Close()
 		}

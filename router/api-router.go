@@ -347,7 +347,17 @@ func SetApiRouter(router *gin.Engine) {
 			systemInfoRoute.GET("/instances", controller.ListSystemInstances)
 			systemInfoRoute.DELETE("/stale-instances", controller.DeleteStaleSystemInstances)
 			systemInfoRoute.DELETE("/instances/:node_name", controller.DeleteStaleSystemInstance)
+			systemInfoRoute.GET("/logs/recent", controller.GetRecentSystemLogs)
 		}
+		// WebSocket 不能挂在 RootAuth 组下：浏览器握手时无法携带 Authorization 头，
+		// 令牌放在子协议里，先由 DashboardWebSocketAuth 搬到请求头再走 RootAuth。
+		apiRouter.GET(
+			"/system-info/logs/ws",
+			middleware.DisableCache(),
+			middleware.DashboardWebSocketAuth(),
+			middleware.RootAuth(),
+			controller.StreamSystemLogs,
+		)
 
 		dataRoute := apiRouter.Group("/data")
 		dataRoute.GET("/", middleware.AdminAuth(), controller.GetAllQuotaDates)

@@ -51,6 +51,8 @@ func main() {
 		os.Exit(jsplugin.RunCLI(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	startTime := time.Now()
+	// 尽早接通实时日志流，让启动阶段的日志也能在系统信息页看到。
+	logger.InitLogStream()
 	kitutil.SetLogging(common.SysLog, func(message string) {
 		logger.LogError(nil, message)
 	})

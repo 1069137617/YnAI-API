@@ -91,3 +91,32 @@ export type SystemTaskHistoryDeleteResponse = {
   message: string
   data?: { deleted_count: number }
 }
+
+// 实时日志：字段与后端 logger.StreamLine 对齐，level 决定前端配色。
+export type SystemLogLine = {
+  seq: number
+  ts?: string
+  level: string
+  message: string
+  status?: number
+  latency?: string
+  ip?: string
+  request_id?: string
+  tag?: string
+}
+
+export type SystemLogStreamMessage =
+  | { type: 'meta'; node?: string; version?: string; buffered?: number }
+  | { type: 'log'; line: SystemLogLine }
+  | { type: 'dropped'; count: number }
+
+export type SystemLogRecentResponse = {
+  success: boolean
+  message: string
+  data?: {
+    node: string
+    version: string
+    lines: SystemLogLine[]
+    latest_seq: number
+  }
+}

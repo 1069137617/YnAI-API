@@ -7403,6 +7403,26 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Live Logs": "Live Logs",
+    "Server log stream from this instance, pushed in real time.": "Server log stream from this instance, pushed in real time.",
+    "Search logs": "Search logs",
+    "Filter levels": "Filter levels",
+    "Pause": "Pause",
+    "Resume": "Resume",
+    "Reconnect": "Reconnect",
+    "Live": "Live",
+    "Connecting…": "Connecting…",
+    "Reconnecting…": "Reconnecting…",
+    "Paused": "Paused",
+    "Disconnected": "Disconnected",
+    "Waiting for log output…": "Waiting for log output…",
+    "Live stream is paused.": "Live stream is paused.",
+    "{{count}} new lines": "{{count}} new lines",
+    "Jump to latest": "Jump to latest",
+    "Showing {{visible}} of {{total}} lines": "Showing {{visible}} of {{total}} lines",
+    "Only the latest {{count}} lines are rendered": "Only the latest {{count}} lines are rendered",
+    "Dropped {{count}} lines": "Dropped {{count}} lines",
+    "WebSocket live tail": "WebSocket live tail"
   }
 }

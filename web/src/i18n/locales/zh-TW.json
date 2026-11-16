@@ -7403,6 +7403,26 @@
     "Zhipu": "智譜",
     "Zhipu GLM": "智譜GLM",
     "Zhipu V4": "智譜 V4",
-    "Zoom": "縮放"
+    "Zoom": "縮放",
+    "Live Logs": "即時日誌",
+    "Server log stream from this instance, pushed in real time.": "目前執行個體的伺服器日誌，即時推送。",
+    "Search logs": "搜尋日誌",
+    "Filter levels": "等級篩選",
+    "Pause": "暫停",
+    "Resume": "繼續",
+    "Reconnect": "重新連線",
+    "Live": "即時",
+    "Connecting…": "連線中…",
+    "Reconnecting…": "重新連線中…",
+    "Paused": "已暫停",
+    "Disconnected": "已中斷",
+    "Waiting for log output…": "等待日誌輸出…",
+    "Live stream is paused.": "即時日誌已暫停。",
+    "{{count}} new lines": "{{count}} 則新日誌",
+    "Jump to latest": "跳到最新",
+    "Showing {{visible}} of {{total}} lines": "顯示 {{visible}} / {{total}} 行",
+    "Only the latest {{count}} lines are rendered": "僅渲染最近 {{count}} 行",
+    "Dropped {{count}} lines": "捨棄 {{count}} 行",
+    "WebSocket live tail": "WebSocket 即時推送"
   }
 }
