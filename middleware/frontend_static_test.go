@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
+	ginGzip "github.com/gin-contrib/gzip"
 	"github.com/gin-contrib/static"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -103,4 +105,116 @@ func TestServeFrontendFilesCompressesEachFileOnce(t *testing.T) {
 	missing := performFrontendRequest(router, http.MethodGet, "/static/js/missing.js", "gzip")
 	assert.Equal(t, http.StatusTeapot, missing.Code)
 	assert.Equal(t, "fallback", missing.Body.String())
+}
+
+func TestServeFrontendFilesCachesContentHashedFilesForAYear(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	frontendDir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(frontendDir, "static", "js"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(frontendDir, "static", "js", "index.eef56a3f89.js"), []byte("export {};\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(frontendDir, "static", "js", "96047.8b7183356c.js.LICENSE.txt"), []byte("license\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(frontendDir, "logo.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644))
+	frontendFS := static.LocalFile(frontendDir, false)
+
+	router := gin.New()
+	router.NoRoute(
+		Cache(),
+		ServeFrontendFiles(frontendFS),
+		func(c *gin.Context) { c.String(http.StatusTeapot, "fallback") },
+	)
+
+	for _, acceptEncoding := range []string{"", "gzip"} {
+		hashed := performFrontendRequest(router, http.MethodGet, "/static/js/index.eef56a3f89.js", acceptEncoding)
+		assert.Equal(t, http.StatusOK, hashed.Code)
+		assert.Equal(t, "public, max-age=31536000, immutable", hashed.Header().Get("Cache-Control"))
+
+		// 分块的 source map / license 文件同样带内容哈希。
+		license := performFrontendRequest(router, http.MethodGet, "/static/js/96047.8b7183356c.js.LICENSE.txt", acceptEncoding)
+		assert.Equal(t, http.StatusOK, license.Code)
+		assert.Equal(t, "public, max-age=31536000, immutable", license.Header().Get("Cache-Control"))
+
+		// 固定文件名的资源换图后必须能尽快生效，不能跟哈希文件同等待遇。
+		unhashed := performFrontendRequest(router, http.MethodGet, "/logo.png", acceptEncoding)
+		assert.Equal(t, http.StatusOK, unhashed.Code)
+		assert.Equal(t, "public, max-age=3600", unhashed.Header().Get("Cache-Control"))
+	}
+}
+
+func TestServeFrontendIndexPageAnswersConditionalRequests(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	page := []byte("<!doctype html><title>dashboard</title>")
+	etag := common.ETagFor("web-index", string(page))
+
+	router := gin.New()
+	router.NoRoute(func(c *gin.Context) {
+		ServeFrontendIndexPage(c, page, etag)
+	})
+
+	full := performFrontendRequest(router, http.MethodGet, "/security", "")
+	assert.Equal(t, http.StatusOK, full.Code)
+	assert.Equal(t, page, full.Body.Bytes())
+	assert.Equal(t, "no-cache", full.Header().Get("Cache-Control"))
+	assert.Equal(t, etag, full.Header().Get("ETag"))
+	// 前置 nginx 若缓存这一条，就会自己回源并吃掉客户端的 If-None-Match。
+	assert.Equal(t, "0", full.Header().Get("X-Accel-Expires"))
+
+	conditional := httptest.NewRequest(http.MethodGet, "/security", nil)
+	conditional.Header.Set("If-None-Match", etag)
+	notModified := httptest.NewRecorder()
+	router.ServeHTTP(notModified, conditional)
+	assert.Equal(t, http.StatusNotModified, notModified.Code)
+	assert.Empty(t, notModified.Body.Bytes())
+	assert.Equal(t, "no-cache", notModified.Header().Get("Cache-Control"))
+
+	// 换了构建（ETag 变了）就必须重新下发页面。
+	stale := httptest.NewRequest(http.MethodGet, "/security", nil)
+	stale.Header.Set("If-None-Match", common.ETagFor("web-index", "previous build"))
+	staleRecorder := httptest.NewRecorder()
+	router.ServeHTTP(staleRecorder, stale)
+	assert.Equal(t, http.StatusOK, staleRecorder.Code)
+	assert.Equal(t, page, staleRecorder.Body.Bytes())
+
+	// 非 GET/HEAD 不做协商。
+	for _, method := range []string{http.MethodPost, http.MethodPut} {
+		request := httptest.NewRequest(method, "/security", nil)
+		request.Header.Set("If-None-Match", etag)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		assert.Equal(t, http.StatusOK, recorder.Code)
+		assert.Equal(t, page, recorder.Body.Bytes())
+	}
+}
+
+// 304 会经过 gzip 中间件，真实 net/http 服务器不会给它任何正文，只有表示头的
+// Content-Encoding 会照常出现——这里用真实服务器而不是 recorder 来验证，因为
+// recorder 会收下 gzip 关闭时写出的 10 字节空流。
+func TestServeFrontendIndexPageNotModifiedSurvivesGzipMiddleware(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	page := []byte("<!doctype html><title>dashboard</title>")
+	etag := common.ETagFor("web-index", string(page))
+
+	router := gin.New()
+	router.NoRoute(
+		ginGzip.Gzip(ginGzip.DefaultCompression),
+		func(c *gin.Context) { ServeFrontendIndexPage(c, page, etag) },
+	)
+	server := httptest.NewServer(router)
+	defer server.Close()
+
+	request, err := http.NewRequest(http.MethodGet, server.URL+"/security", nil)
+	require.NoError(t, err)
+	request.Header.Set("Accept-Encoding", "gzip")
+	request.Header.Set("If-None-Match", etag)
+	response, err := server.Client().Do(request)
+	require.NoError(t, err)
+	defer response.Body.Close()
+
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNotModified, response.StatusCode)
+	assert.Empty(t, body)
+	assert.Empty(t, response.Header.Get("Content-Length"))
+	assert.Equal(t, "no-cache", response.Header.Get("Cache-Control"))
+	assert.Equal(t, etag, response.Header.Get("ETag"))
+	assert.Equal(t, "Accept-Encoding", response.Header.Get("Vary"))
 }

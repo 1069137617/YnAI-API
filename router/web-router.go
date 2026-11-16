@@ -2,7 +2,6 @@ package router
 
 import (
 	"embed"
-	"net/http"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -21,6 +20,8 @@ type WebAssets struct {
 func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.HandlerFunc) {
 	frontendFS := common.EmbedFolder(assets.BuildFS, "web/dist")
 	compress := gzip.Gzip(gzip.DefaultCompression)
+	// 首页内容在一次构建里是常量，用内容算一次弱 ETag 供 304 协商。
+	indexETag := common.ETagFor("web-index", string(assets.IndexPage))
 
 	router.NoRoute(
 		pluginDispatcher,
@@ -40,8 +41,7 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 				controller.RelayNotFound(c)
 				return
 			}
-			c.Header("Cache-Control", "no-cache")
-			c.Data(http.StatusOK, "text/html; charset=utf-8", assets.IndexPage)
+			middleware.ServeFrontendIndexPage(c, assets.IndexPage, indexETag)
 		},
 	)
 }
