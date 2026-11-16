@@ -12,7 +12,11 @@ ENV GO111MODULE=on CGO_ENABLED=0 GOWORK=off
 
 ARG TARGETOS
 ARG TARGETARCH
+# 国内构建机（192.168.31.83）到 proxy.golang.org 不通，构建时用
+# --build-arg GOPROXY=https://goproxy.cn,direct 覆盖；默认值保持上游口味的官方代理。
+ARG GOPROXY=https://proxy.golang.org,direct
 ENV GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64}
+ENV GOPROXY=${GOPROXY}
 ENV GOEXPERIMENT=greenteagc
 
 WORKDIR /build
