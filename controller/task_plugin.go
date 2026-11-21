@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -891,8 +892,16 @@ func UpdateTaskPluginMarketplaceSources(c *gin.Context) {
 			return
 		}
 		parsed, err := url.Parse(indexURL)
-		if err != nil || !parsed.IsAbs() || parsed.Host == "" || (!strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https")) {
-			common.ApiErrorMsg(c, "marketplace source index_url must be an absolute http(s) URL")
+		if err != nil || !parsed.IsAbs() || parsed.Host == "" {
+			common.ApiErrorMsg(c, "marketplace source index_url must be an absolute https URL")
+			return
+		}
+		// A marketplace source feeds JavaScript into this process on the next
+		// sync: plaintext HTTP would let anyone on the path choose that code.
+		// http stays available for a loopback source only.
+		if !strings.EqualFold(parsed.Scheme, "https") &&
+			!(strings.EqualFold(parsed.Scheme, "http") && isLoopbackHostName(parsed.Hostname())) {
+			common.ApiErrorMsg(c, "marketplace source index_url must be an absolute https URL")
 			return
 		}
 		sources[i].Name = name
@@ -1197,4 +1206,14 @@ func SyncTaskPlugins() {
 	for range time.NewTicker(30 * time.Second).C {
 		SyncTaskPluginsOnce()
 	}
+}
+
+// isLoopbackHostName reports whether host is a loopback address or "localhost".
+func isLoopbackHostName(host string) bool {
+	h := strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]")
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

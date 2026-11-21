@@ -1572,3 +1572,15 @@ export function validateConfig() {}`, "export validateConfig belongs to the requ
 		})
 	}
 }
+
+func TestRegistryRejectsPrivateAllowedHostsOnPublicBase(t *testing.T) {
+	_, err := CompilePlugin(routingTestPluginSource("hosts-private", 0, `["model"]`,
+		`baseUrl: "https://api.example.com", allowedHosts: ["169.254.169.254"],`, ""), Options{})
+	require.ErrorContains(t, err, "private or local")
+
+	// An internal deployment keeps the administrator's allowlist as its boundary.
+	loaded, err := CompilePlugin(routingTestPluginSource("hosts-internal", 0, `["model"]`,
+		`baseUrl: "http://192.168.1.10:8000", allowedHosts: ["192.168.1.10:8080"],`, ""), Options{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"192.168.1.10:8080"}, loaded.Meta.AllowedHosts)
+}

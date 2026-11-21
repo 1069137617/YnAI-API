@@ -1721,11 +1721,29 @@ func normalizeV1Meta(meta *Meta) error {
 		seenFold[folded] = struct{}{}
 		models[model] = struct{}{}
 	}
+	// A plugin serving a public upstream must not be able to declare its way
+	// into private or local space; an internal deployment (private base URL)
+	// keeps the administrator's allowlist as its boundary.
+	publicBase := false
+	if meta.BaseURL != "" {
+		if parsedBase, parseErr := url.Parse(meta.BaseURL); parseErr == nil {
+			publicBase = parsedBase.Hostname() != "" && !isNonPublicHost(parsedBase.Hostname())
+		}
+	}
 	hosts := make(map[string]struct{}, len(meta.AllowedHosts))
 	for index, host := range meta.AllowedHosts {
 		normalized, err := normalizeAllowedHost(host)
 		if err != nil {
 			return err
+		}
+		if publicBase {
+			entryHost, _, splitErr := net.SplitHostPort(normalized)
+			if splitErr != nil {
+				entryHost = normalized
+			}
+			if isNonPublicHost(strings.Trim(entryHost, "[]")) {
+				return fmt.Errorf("plugin meta allowedHosts entry %q addresses a private or local host, which a public base URL may not reach", host)
+			}
 		}
 		if _, exists := hosts[normalized]; exists {
 			return fmt.Errorf("plugin meta allowedHosts must be unique")
@@ -2496,6 +2514,7 @@ func normalizeAllowedHost(raw string) (string, error) {
 		}
 		host = "[" + host + "]"
 	}
+
 	if port != "" {
 		number, err := strconv.Atoi(port)
 		if err != nil || number < 1 || number > 65535 {

@@ -1587,3 +1587,24 @@ func TestScheduledOwnDisableDoesNotBecomeScanTrigger(t *testing.T) {
 	s.workers.Wait()
 	assert.EqualValues(t, 1, calls.Load())
 }
+
+func TestPluginFetchGuardBlocksPrivateTargets(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	// A public channel base URL must not reach loopback, whatever a plugin
+	// declares in meta.allowedHosts.
+	publicClient := newPluginFetchClient(http.DefaultClient, "https://api.example.com")
+	_, err := publicClient.Get(server.URL)
+	require.ErrorContains(t, err, "private or local")
+
+	// A channel whose base URL is itself internal runs on an internal
+	// deployment: the operator's allowlist is the boundary there.
+	internalClient := newPluginFetchClient(http.DefaultClient, server.URL)
+	resp, err := internalClient.Get(server.URL)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+}

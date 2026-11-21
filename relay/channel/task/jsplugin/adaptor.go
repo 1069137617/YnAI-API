@@ -337,7 +337,8 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 		return "", fmt.Errorf("plugin submit request was not built")
 	}
 	requestURL := a.submit.URL
-	if a.credential != nil && len(a.credential.Query) > 0 {
+	if a.credential != nil && len(a.credential.Query) > 0 &&
+		pluginruntime.HostIsBaseHost(requestURL, info.ChannelBaseUrl) {
 		target, err := url.Parse(requestURL)
 		if err != nil {
 			return "", err
@@ -348,7 +349,7 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 	return requestURL, pluginruntime.ValidateRequestURL(requestURL, info.ChannelBaseUrl, a.plugin.Meta.AllowedHosts)
 }
 
-func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, _ *relaycommon.RelayInfo) error {
+func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info *relaycommon.RelayInfo) error {
 	if a.submit == nil {
 		return fmt.Errorf("plugin submit request was not built")
 	}
@@ -360,7 +361,12 @@ func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, _ *r
 	if a.submit.BodyType == "multipart" {
 		req.Header.Set("Content-Type", c.Request.Header.Get("Content-Type"))
 	}
-	applyTaskCredential(a.credential, &url.URL{}, req.Header)
+	// The channel key only ever goes to the channel's own base host: a plugin
+	// can list its own host in meta.allowedHosts, but that must not be enough
+	// to receive the credential.
+	if info == nil || pluginruntime.HostIsBaseHost(req.URL.String(), info.ChannelBaseUrl) {
+		applyTaskCredential(a.credential, &url.URL{}, req.Header)
+	}
 	return nil
 }
 
@@ -920,7 +926,9 @@ func (a *TaskAdaptor) doFetchDescriptor(baseURL, key, proxy string, descriptor r
 	for name, value := range descriptor.Headers {
 		req.Header.Set(name, value)
 	}
-	applyTaskCredential(credential, req.URL, req.Header)
+	if pluginruntime.HostIsBaseHost(descriptor.URL, baseURL) {
+		applyTaskCredential(credential, req.URL, req.Header)
+	}
 	if err := channel.ApplyHeaderOverride(a.headerOverrideInfo(overrideKey(key, credential)), nil, req); err != nil {
 		return nil, err
 	}
@@ -1384,7 +1392,9 @@ func (a *TaskAdaptor) BuildContentRequest(ctx context.Context, task *model.Task,
 			if parseErr != nil {
 				return nil, parseErr
 			}
-			applyTaskCredential(credential, target, header)
+			if pluginruntime.HostIsBaseHost(requestURL, a.info.ChannelBaseUrl) {
+				applyTaskCredential(credential, target, header)
+			}
 			for name, value := range overrides {
 				// A content request keeps the host of its URL.
 				if name != "host" {

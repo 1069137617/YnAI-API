@@ -1292,6 +1292,10 @@ func TestValidateRequestURL(t *testing.T) {
 		{name: "subdomain is not implicit", requestURL: "https://evil.api.example.com/task", baseURL: "https://api.example.com", wantError: "not allowed"},
 		{name: "userinfo trick", requestURL: "https://api.example.com@evil.example/task", baseURL: "https://api.example.com", wantError: "not allowed"},
 		{name: "relative URL", requestURL: "/v1/task", baseURL: "https://api.example.com", wantError: "absolute"},
+		{name: "public base rejects private literal", requestURL: "http://169.254.169.254/latest/meta-data", baseURL: "https://api.example.com", allowedHosts: []string{"169.254.169.254"}, wantError: "private or local"},
+		{name: "public base rejects loopback literal", requestURL: "http://127.0.0.1:8080/task", baseURL: "https://api.example.com", allowedHosts: []string{"127.0.0.1:8080"}, wantError: "private or local"},
+		{name: "public base rejects local alias", requestURL: "http://nas.localhost/task", baseURL: "https://api.example.com", allowedHosts: []string{"nas.localhost"}, wantError: "private or local"},
+		{name: "private base keeps allowlisted private host", requestURL: "http://192.168.1.10:8080/task", baseURL: "http://192.168.1.10:8000", allowedHosts: []string{"192.168.1.10:8080"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -1304,4 +1308,42 @@ func TestValidateRequestURL(t *testing.T) {
 			assert.True(t, strings.Contains(err.Error(), test.wantError), err.Error())
 		})
 	}
+}
+
+func TestHostIsBaseHost(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		requestURL string
+		baseURL    string
+		want       bool
+	}{
+		{name: "same host different scheme", requestURL: "http://api.example.com/v1", baseURL: "https://api.example.com/v1", want: true},
+		{name: "same host different port", requestURL: "https://api.example.com:8443/v1", baseURL: "https://api.example.com", want: true},
+		{name: "other host", requestURL: "https://upload.example.com/v1", baseURL: "https://api.example.com", want: false},
+		{name: "subdomain is not the base host", requestURL: "https://evil.api.example.com/v1", baseURL: "https://api.example.com", want: false},
+		{name: "invalid request URL", requestURL: "://bad", baseURL: "https://api.example.com", want: false},
+		{name: "empty base URL", requestURL: "https://api.example.com/v1", baseURL: "", want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, test.want, HostIsBaseHost(test.requestURL, test.baseURL))
+		})
+	}
+}
+
+func TestScrubCredentialHeaders(t *testing.T) {
+	t.Parallel()
+	headers := map[string]string{
+		"Authorization": "Bearer sk-test",
+		"x-api-key":     "key-test",
+		"Cookie":        "session=1",
+		"Range":         "bytes=0-1023",
+		"Accept":        "application/json",
+	}
+	scrubbed := ScrubCredentialHeaders(headers)
+	assert.Equal(t, map[string]string{"Range": "bytes=0-1023", "Accept": "application/json"}, scrubbed)
+	// The caller's map is not mutated: the same fetch may still target the base host.
+	assert.Equal(t, "Bearer sk-test", headers["Authorization"])
+	assert.Nil(t, ScrubCredentialHeaders(map[string]string{"Authorization": "Bearer sk-test"}))
 }

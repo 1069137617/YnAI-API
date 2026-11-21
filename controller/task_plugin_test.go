@@ -1885,7 +1885,7 @@ func TestUpdateTaskPluginMarketplaceSourcesValidation(t *testing.T) {
 		{
 			name:    "invalid URL",
 			body:    `[{"name":"Local","index_url":"not-a-url"}]`,
-			wantErr: "marketplace source index_url must be an absolute http(s) URL",
+			wantErr: "marketplace source index_url must be an absolute https URL",
 		},
 	}
 	for _, testCase := range tests {

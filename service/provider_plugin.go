@@ -67,7 +67,12 @@ func PluginFetcher(plugin *jsplugin.LoadedPlugin, baseURL, proxy string, setting
 		if err != nil {
 			return jsplugin.FetchResponse{}, err
 		}
-		return sendPluginFetch(ctx, plugin, client, request)
+		if !jsplugin.HostIsBaseHost(request.URL, baseURL) {
+			// allowedHosts is plugin-authored: a host it names may receive the
+			// request, but never the channel's credential headers.
+			request.Headers = jsplugin.ScrubCredentialHeaders(request.Headers)
+		}
+		return sendPluginFetch(ctx, plugin, newPluginFetchClient(client, baseURL), request)
 	}
 }
 
@@ -86,7 +91,7 @@ func RequestPluginFetcher(plugin *jsplugin.LoadedPlugin, config json.RawMessage)
 		if err != nil {
 			return jsplugin.FetchResponse{}, err
 		}
-		return sendPluginFetch(ctx, plugin, client, request)
+		return sendPluginFetch(ctx, plugin, newPluginFetchClient(client, ""), request)
 	}
 }
 
