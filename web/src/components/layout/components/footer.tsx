@@ -40,6 +40,8 @@ interface FooterProps {
   columns?: FooterColumnProps[]
   copyright?: string
   className?: string
+  /** 把店铺版权与项目署名合成一句（首页用），默认保持两段式 */
+  mergedCopyright?: boolean
 }
 
 const NEW_API_FOOTER_ATTRIBUTION_KEY = [
@@ -294,13 +296,32 @@ export function Footer(props: FooterProps) {
             attribution on the right; wraps on narrow screens. */}
         <div className='border-border/30 mt-12 flex flex-col items-center justify-between gap-x-3 gap-y-2 border-t pt-6 sm:flex-row'>
           <div className='text-muted-foreground/40 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs sm:justify-start'>
-            <span>
-              &copy; {currentYear} {displayName}.{' '}
-              {props.copyright ?? t('footer.defaultCopyright')}
-            </span>
+            {props.mergedCopyright ? (
+              <span>
+                &copy; {currentYear} {displayName}
+                {' · '}
+                <a
+                  href='https://github.com/QuantumNous/new-api'
+                  target='_blank'
+                  rel='noopener noreferrer'
+                  className='text-foreground/70 hover:text-foreground font-medium transition-colors'
+                >
+                  {t('New API')}
+                </a>
+                {' · '}
+                {t(NEW_API_FOOTER_ATTRIBUTION_KEY)}
+              </span>
+            ) : (
+              <span>
+                &copy; {currentYear} {displayName}.{' '}
+                {props.copyright ?? t('footer.defaultCopyright')}
+              </span>
+            )}
             <LegalLinks leadingSeparator />
           </div>
-          <ProjectAttribution currentYear={currentYear} />
+          {!props.mergedCopyright && (
+            <ProjectAttribution currentYear={currentYear} />
+          )}
         </div>
       </div>
     </footer>
