@@ -368,6 +368,13 @@ func SetApiRouter(router *gin.Engine) {
 			middleware.RootAuth(),
 			controller.StreamSystemLogs,
 		)
+		apiRouter.GET(
+			"/system-info/instances/ws",
+			middleware.DisableCache(),
+			middleware.DashboardWebSocketAuth(),
+			middleware.RootAuth(),
+			controller.StreamSystemInstances,
+		)
 
 		dataRoute := apiRouter.Group("/data")
 		dataRoute.GET("/", middleware.AdminAuth(), controller.GetAllQuotaDates)

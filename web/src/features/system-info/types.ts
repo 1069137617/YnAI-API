@@ -58,6 +58,14 @@ export type SystemInstanceInfo = {
       used_percent?: number
       [key: string]: unknown
     }
+    /** Upstream is what this node sends (Tx), downstream what it receives (Rx). */
+    network?: {
+      upstream_bytes_per_second?: number
+      downstream_bytes_per_second?: number
+      upstream_bytes_total?: number
+      downstream_bytes_total?: number
+      [key: string]: unknown
+    }
     [key: string]: unknown
   }
   /** What this node last loaded, per sync topic. */
@@ -159,4 +167,11 @@ export type SystemLogRecentResponse = {
     lines: SystemLogLine[]
     latest_seq: number
   }
+}
+
+/** Pushed over WebSocket on every heartbeat; the array is the full snapshot. */
+export type SystemInstanceStreamMessage = {
+  type: 'snapshot'
+  instances?: SystemInstance[]
+  server_time?: number
 }

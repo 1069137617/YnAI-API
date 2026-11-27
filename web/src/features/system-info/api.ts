@@ -72,18 +72,28 @@ export async function deleteSystemTaskHistory(
 // ============================================================================
 
 // 后端 middleware.DashboardWebSocketTokenProtocolPrefix 必须保持一致。
-export const SYSTEM_LOG_SOCKET_PROTOCOL_PREFIX = 'newapi-dash-token.'
+export const DASHBOARD_SOCKET_PROTOCOL_PREFIX = 'newapi-dash-token.'
 
-export function systemLogSocketUrl() {
+function dashboardSocketUrl(path: string) {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${protocol}//${window.location.host}/api/system-info/logs/ws`
+  return `${protocol}//${window.location.host}${path}`
+}
+
+/** 实时日志流地址。 */
+export function systemLogSocketUrl() {
+  return dashboardSocketUrl('/api/system-info/logs/ws')
+}
+
+/** 实例心跳流地址：节点状态、最新心跳与上下行带宽都从这里推送。 */
+export function systemInstanceSocketUrl() {
+  return dashboardSocketUrl('/api/system-info/instances/ws')
 }
 
 /**
  * 取出当前可用的仪表盘访问令牌。WebSocket 握手不能自定义请求头，只能把令牌
  * 塞进 Sec-WebSocket-Protocol 子协议，因此这里需要和 REST 请求用同一份令牌。
  */
-export async function getSystemLogStreamToken() {
+export async function getDashboardStreamToken() {
   const headers = await getFreshAuthHeaders()
   return (headers.Authorization ?? '').replace(/^Bearer\s+/i, '')
 }

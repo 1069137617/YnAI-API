@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import type { OnChangeFn, SortingState } from '@tanstack/react-table'
+import { ArrowUpDown } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -28,6 +29,7 @@ import {
   DataTablePage,
   useDataTable,
 } from '@/components/data-table'
+import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import {
@@ -127,6 +129,12 @@ export function UsersTable() {
     if (pagination.pageIndex > 0) {
       onPaginationChange({ ...pagination, pageIndex: 0 })
     }
+  }
+
+  // 余额排序固定降序（余额高的在前），ID 排序回到服务端默认的 id desc。
+  const sortedByBalance = sorting[0]?.id === 'quota'
+  const toggleBalanceSort = () => {
+    handleSortingChange(sortedByBalance ? [] : [{ id: 'quota', desc: true }])
   }
 
   // Fetch data with React Query
@@ -229,6 +237,22 @@ export function UsersTable() {
       toolbarProps={{
         searchPlaceholder: t('Filter by username, name or email...'),
         searchDebounceMs: 500,
+        preActions: (
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={toggleBalanceSort}
+            aria-pressed={sortedByBalance}
+            title={
+              sortedByBalance
+                ? t('Sort by ID')
+                : t('Sort by balance, highest first')
+            }
+          >
+            <ArrowUpDown className='size-3.5' aria-hidden='true' />
+            {sortedByBalance ? t('Sort by Balance') : t('Sort by ID')}
+          </Button>
+        ),
         filters: [
           {
             columnId: 'status',

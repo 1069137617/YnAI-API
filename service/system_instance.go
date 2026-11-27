@@ -16,7 +16,9 @@ import (
 	"github.com/bytedance/gopkg/util/gopool"
 )
 
-const systemInstanceReportInterval = 30 * time.Second
+// 心跳间隔决定控制台看到状态与带宽的粒度。10 秒一次写入对单机 MySQL 是 0.1 QPS，
+// stale 判定仍按 model.SystemInstanceStaleAfterSeconds（90 秒），容得下 9 次丢心跳。
+const systemInstanceReportInterval = 10 * time.Second
 
 var systemInstanceReporterOnce sync.Once
 
@@ -55,6 +57,15 @@ type SystemInstanceResources struct {
 	CPU     SystemInstanceResourceUsage  `json:"cpu"`
 	Memory  SystemInstanceResourceUsage  `json:"memory"`
 	Storage SystemInstanceStorageMetrics `json:"storage"`
+	Network SystemInstanceNetworkMetrics `json:"network"`
+}
+
+// SystemInstanceNetworkMetrics 区分上行（本机发出，Tx）与下行（本机接收，Rx）。
+type SystemInstanceNetworkMetrics struct {
+	UpstreamBytesPerSecond   float64 `json:"upstream_bytes_per_second"`
+	DownstreamBytesPerSecond float64 `json:"downstream_bytes_per_second"`
+	UpstreamBytesTotal       uint64  `json:"upstream_bytes_total"`
+	DownstreamBytesTotal     uint64  `json:"downstream_bytes_total"`
 }
 
 type SystemInstanceResourceUsage struct {
@@ -98,6 +109,7 @@ func ReportCurrentSystemInstance() error {
 	}
 	systemStatus := common.GetSystemStatus()
 	diskInfo := common.GetDiskSpaceInfo()
+	throughput := common.GetNetThroughput()
 	info := SystemInstanceInfo{
 		SchemaVersion: 1,
 		Node:          identity,
@@ -126,10 +138,21 @@ func ReportCurrentSystemInstance() error {
 				FreeBytes:   diskInfo.Free,
 				UsedPercent: diskInfo.UsedPercent,
 			},
+			Network: SystemInstanceNetworkMetrics{
+				UpstreamBytesPerSecond:   throughput.UpstreamBytesPerSecond,
+				DownstreamBytesPerSecond: throughput.DownstreamBytesPerSecond,
+				UpstreamBytesTotal:       throughput.UpstreamBytesTotal,
+				DownstreamBytesTotal:     throughput.DownstreamBytesTotal,
+			},
 		},
 		Sync: NodeSyncStates(),
 	}
-	return model.UpsertSystemInstance(identity.Name, info, common.StartTime, common.GetTimestamp())
+	if err := model.UpsertSystemInstance(identity.Name, info, common.StartTime, common.GetTimestamp()); err != nil {
+		return err
+	}
+	// 落库后立刻唤醒推送订阅者，控制台不必等下一次轮询周期。
+	NotifySystemInstanceChanged()
+	return nil
 }
 
 func reportSystemInstanceWithLog() {

@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Loader2,
   RefreshCw,
   ServerCog,
@@ -57,7 +59,11 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatTimestampRelative, formatTimestampToDate } from '@/lib/format'
+import {
+  formatBytes as formatByteCount,
+  formatTimestampRelative,
+  formatTimestampToDate,
+} from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { createServerError } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -75,8 +81,12 @@ import {
   type NodeSyncState,
 } from '../lib/node-sync'
 import type { NodeSync, SystemInstance, SystemInstanceStatus } from '../types'
+import {
+  INSTANCE_POLL_INTERVAL_MS,
+  SYSTEM_INSTANCE_QUERY_KEY,
+  useSystemInstanceStream,
+} from '../use-system-instance-stream'
 
-const INSTANCE_POLL_INTERVAL_MS = 30_000
 const INSTANCE_SKELETON_KEYS = [
   'system-instance-skeleton-1',
   'system-instance-skeleton-2',
@@ -128,20 +138,10 @@ function formatPercent(value?: number) {
   }).format(value)}%`
 }
 
-function formatBytes(bytes?: number): string {
+/** 缺失的字节数显示为 `-`，其余交给共享的 formatBytes 统一单位与小数位。 */
+function formatBytes(bytes?: number, locale?: Intl.LocalesArgument): string {
   if (typeof bytes !== 'number' || Number.isNaN(bytes)) return '-'
-  if (bytes === 0) return '0 B'
-  if (bytes < 0) return `-${formatBytes(-bytes)}`
-
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const index = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-    units.length - 1
-  )
-  const value = bytes / 1024 ** index
-  return `${new Intl.NumberFormat(undefined, {
-    maximumFractionDigits: index === 0 ? 0 : 1,
-  }).format(value)} ${units[index]}`
+  return formatByteCount(bytes, locale)
 }
 
 function ringColorClass(percent: number | null) {
@@ -322,6 +322,86 @@ function SyncCell(props: SyncCellProps) {
   )
 }
 
+type InstanceNetworkCellProps = {
+  network?: {
+    upstream_bytes_per_second?: number
+    downstream_bytes_per_second?: number
+    upstream_bytes_total?: number
+    downstream_bytes_total?: number
+  }
+}
+
+/**
+ * 上行为本机发出（Tx），下行为本机接收（Rx），速率来自节点心跳的采样；
+ * 悬停可看两次采样周期以来的累计流量。
+ */
+function InstanceNetworkCell(props: InstanceNetworkCellProps) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const network = props.network
+  if (
+    !network ||
+    (network.upstream_bytes_per_second == null &&
+      network.downstream_bytes_per_second == null)
+  ) {
+    return <span className='text-muted-foreground text-xs'>-</span>
+  }
+
+  const rows = [
+    {
+      direction: 'upstream',
+      icon: <ArrowUp className='size-3' aria-hidden='true' />,
+      label: t('Uplink'),
+      rate: network.upstream_bytes_per_second ?? 0,
+      total: network.upstream_bytes_total ?? 0,
+    },
+    {
+      direction: 'downstream',
+      icon: <ArrowDown className='size-3' aria-hidden='true' />,
+      label: t('Downlink'),
+      rate: network.downstream_bytes_per_second ?? 0,
+      total: network.downstream_bytes_total ?? 0,
+    },
+  ]
+
+  return (
+    <TooltipProvider delay={100}>
+      <Tooltip>
+        <TooltipTrigger
+          className='inline-flex shrink-0 rounded-sm text-xs focus-visible:ring-2 focus-visible:outline-none'
+          aria-label={t('Uplink and downlink bandwidth')}
+        >
+          <span className='flex flex-col gap-0.5 font-mono text-[11px] leading-tight'>
+            {rows.map((row) => (
+              <span
+                key={row.direction}
+                className='inline-flex items-center gap-1'
+              >
+                {row.icon}
+                {t('{{value}} per second', {
+                  value: formatBytes(row.rate, locale),
+                })}
+              </span>
+            ))}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>
+          <div className='space-y-1 text-xs'>
+            {rows.map((row) => (
+              <div key={row.direction} className='flex justify-between gap-6'>
+                <span className='text-muted-foreground'>{row.label}</span>
+                <span className='font-mono'>
+                  {formatBytes(row.total, locale)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
+
 type SystemInstancesTableProps = {
   instances: SystemInstance[]
   sync?: NodeSync
@@ -335,7 +415,7 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
 
   return (
     <div className='overflow-x-auto rounded-md border'>
-      <Table className='min-w-[1340px]'>
+      <Table className='min-w-[1480px]'>
         <TableHeader>
           <TableRow className='bg-muted/40 hover:bg-muted/40'>
             <TableHead className='h-9 min-w-[240px] px-4 text-xs'>
@@ -354,6 +434,9 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
             </TableHead>
             <TableHead className='h-9 w-[96px] text-xs'>
               {t('Storage')}
+            </TableHead>
+            <TableHead className='h-9 w-[150px] text-xs'>
+              {t('Network')}
             </TableHead>
             <TableHead className='h-9 w-[100px] text-xs'>
               {t('Version')}
@@ -523,6 +606,9 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                   />
                 </TableCell>
                 <TableCell className='py-2.5 align-middle'>
+                  <InstanceNetworkCell network={resources?.network} />
+                </TableCell>
+                <TableCell className='py-2.5 align-middle'>
                   <div className='truncate font-mono text-xs'>
                     {instance.info?.runtime?.version || '-'}
                   </div>
@@ -599,8 +685,10 @@ export function SystemInstancesPanel() {
   const [deleteTarget, setDeleteTarget] = useState<SystemInstance | null>(null)
   const [deleteAllConfirmOpen, setDeleteAllConfirmOpen] = useState(false)
   const [deletingNodeName, setDeletingNodeName] = useState<string | null>(null)
+  const stream = useSystemInstanceStream(true)
+  const streamLive = stream.status === 'live'
   const instancesQuery = useQuery({
-    queryKey: ['system-info', 'instances'],
+    queryKey: SYSTEM_INSTANCE_QUERY_KEY,
     queryFn: async () => {
       const res = await listSystemInstances()
       if (!res.success || !Array.isArray(res.data)) {
@@ -610,7 +698,8 @@ export function SystemInstancesPanel() {
     },
     staleTime: 30 * 1000,
     retry: false,
-    refetchInterval: INSTANCE_POLL_INTERVAL_MS,
+    // 推送在线时不需要轮询；降级或断线时才按 30 秒兜底刷新。
+    refetchInterval: streamLive ? false : INSTANCE_POLL_INTERVAL_MS,
   })
   const syncQuery = useNodeSync()
 
@@ -624,7 +713,7 @@ export function SystemInstancesPanel() {
 
   const invalidateInstances = async () => {
     await queryClient.invalidateQueries({
-      queryKey: ['system-info', 'instances'],
+      queryKey: SYSTEM_INSTANCE_QUERY_KEY,
     })
   }
 
@@ -753,9 +842,11 @@ export function SystemInstancesPanel() {
           </div>
           <div className='flex shrink-0 flex-wrap items-center gap-2 sm:justify-end'>
             <span className='text-muted-foreground text-xs' aria-live='polite'>
-              {t('Auto-refreshing every {{seconds}}s', {
-                seconds: INSTANCE_POLL_INTERVAL_MS / 1000,
-              })}
+              {streamLive
+                ? t('Live, pushed by the server')
+                : t('Auto-refreshing every {{seconds}}s', {
+                    seconds: INSTANCE_POLL_INTERVAL_MS / 1000,
+                  })}
             </span>
             {hasStaleInstances ? (
               <Button

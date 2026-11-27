@@ -19,9 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
-  SYSTEM_LOG_SOCKET_PROTOCOL_PREFIX,
+  DASHBOARD_SOCKET_PROTOCOL_PREFIX,
+  getDashboardStreamToken,
   getRecentSystemLogs,
-  getSystemLogStreamToken,
   systemLogSocketUrl,
 } from './api'
 import type { SystemLogLine, SystemLogStreamMessage } from './types'
@@ -161,7 +161,7 @@ export function useSystemLogStream(enabled: boolean): UseSystemLogStreamResult {
 
       let token = ''
       try {
-        token = await getSystemLogStreamToken()
+        token = await getDashboardStreamToken()
       } catch {
         if (!cancelled) setStatus('error')
         return
@@ -175,7 +175,7 @@ export function useSystemLogStream(enabled: boolean): UseSystemLogStreamResult {
       let ws: WebSocket
       try {
         ws = new WebSocket(systemLogSocketUrl(), [
-          SYSTEM_LOG_SOCKET_PROTOCOL_PREFIX + token,
+          DASHBOARD_SOCKET_PROTOCOL_PREFIX + token,
         ])
       } catch {
         scheduleReconnect()

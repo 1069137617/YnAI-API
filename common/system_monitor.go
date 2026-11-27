@@ -7,6 +7,7 @@ import (
 
 	"github.com/shirou/gopsutil/cpu"
 	"github.com/shirou/gopsutil/mem"
+	"github.com/shirou/gopsutil/net"
 )
 
 // DiskSpaceInfo 磁盘空间信息
@@ -33,6 +34,22 @@ type SystemStatus struct {
 	DiskOverloaded   bool
 }
 
+// NetThroughput 是本机的网络吞吐采样。上下行分开统计：Upstream 是从本机发出的
+// 字节（Tx），Downstream 是收到的字节（Rx），速率按两次采样的累计值之差计算。
+type NetThroughput struct {
+	UpstreamBytesPerSecond   float64
+	DownstreamBytesPerSecond float64
+	UpstreamBytesTotal       uint64
+	DownstreamBytesTotal     uint64
+	SampledAt                time.Time
+}
+
+// netThroughputSampler 保留上一次的累计计数作为基线。计数回退（进程外重启网卡、
+// 容器重建）时只更新基线，不产出负速率。
+type netThroughputSampler struct {
+	previous NetThroughput
+}
+
 // SystemOverload 是哨兵据以拒绝请求的过载项，Error 文本带当前值与生效阈值。
 type SystemOverload struct {
 	Code      string
@@ -47,6 +64,8 @@ func (o *SystemOverload) Error() string {
 
 var latestSystemStatus atomic.Value
 
+var latestNetThroughput atomic.Value
+
 const (
 	systemMonitorInterval = 5 * time.Second
 	// 连续 3 次采样（约 15 秒）仍高于阈值才判定过载，
@@ -58,6 +77,7 @@ const (
 
 func init() {
 	latestSystemStatus.Store(SystemStatus{})
+	latestNetThroughput.Store(NetThroughput{})
 }
 
 // StartSystemMonitor 启动系统监控
@@ -65,7 +85,11 @@ func StartSystemMonitor() {
 	go func() {
 		usage := newContainerUsage()
 		var detector overloadDetector
+		var throughput netThroughputSampler
 		for {
+			// 网络吞吐与过载熔断无关，监控关闭时也要采样，实例心跳才能带上带宽。
+			throughput.sample(time.Now())
+
 			config := GetPerformanceMonitorConfig()
 			if !config.Enabled {
 				detector = overloadDetector{}
@@ -138,6 +162,42 @@ func collectSystemStatus(usage *containerUsage) SystemStatus {
 // GetSystemStatus 获取当前系统状态
 func GetSystemStatus() SystemStatus {
 	return latestSystemStatus.Load().(SystemStatus)
+}
+
+// sample 读取本机所有网卡的累计收发字节，并结合上一次采样算出上行/下行速率。
+func (s *netThroughputSampler) sample(now time.Time) {
+	counters, err := net.IOCounters(false)
+	if err != nil || len(counters) == 0 {
+		return
+	}
+	// pernic=false 时 counters[0] 是所有网卡的合计。
+	total := counters[0]
+	current := NetThroughput{
+		UpstreamBytesTotal:   total.BytesSent,
+		DownstreamBytesTotal: total.BytesRecv,
+		SampledAt:            now,
+	}
+	elapsed := now.Sub(s.previous.SampledAt).Seconds()
+	if !s.previous.SampledAt.IsZero() && elapsed > 0 {
+		current.UpstreamBytesPerSecond = byteRate(s.previous.UpstreamBytesTotal, current.UpstreamBytesTotal, elapsed)
+		current.DownstreamBytesPerSecond = byteRate(s.previous.DownstreamBytesTotal, current.DownstreamBytesTotal, elapsed)
+	}
+	s.previous = current
+	latestNetThroughput.Store(current)
+}
+
+// byteRate 用两次累计计数之差算每秒字节数。计数回退（网卡重置、容器重建）时
+// 返回 0，而不是把重置差额当成负速率或离谱尖峰。
+func byteRate(previous uint64, current uint64, elapsedSeconds float64) float64 {
+	if elapsedSeconds <= 0 || current < previous {
+		return 0
+	}
+	return float64(current-previous) / elapsedSeconds
+}
+
+// GetNetThroughput 取最近一次网络吞吐采样；采样尚未运行时返回零值。
+func GetNetThroughput() NetThroughput {
+	return latestNetThroughput.Load().(NetThroughput)
 }
 
 // CheckSystemOverload 返回哨兵应据以熔断的过载项。监控关闭、采样缺失或已超过

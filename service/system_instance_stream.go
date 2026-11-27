@@ -1,0 +1,153 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+)
+
+const (
+	// systemInstanceStreamTopicPrefix 是跨节点唤醒推送的 Redis 频道前缀；频道名带上
+	// 数据库序号，避免共用同一个 Redis 的独立部署互相唤醒。
+	systemInstanceStreamTopicPrefix = "new-api:system-instance:changed"
+	// systemInstanceStreamBuffer 只留一个待消费信号：心跳密集时订阅者不必堆积重复通知。
+	systemInstanceStreamBuffer = 1
+)
+
+type systemInstanceChangeEvent struct {
+	Origin string `json:"origin"`
+}
+
+// systemInstanceStreamHub 把"实例快照可能已变化"的信号广播给本节点的推送连接。
+// 信号只负责唤醒，订阅者收到后自己重读快照，因此不携带数据、也不会堆积。
+type systemInstanceStreamHub struct {
+	mu     sync.Mutex
+	nextID int
+	subs   map[int]chan struct{}
+
+	originOnce sync.Once
+	origin     string
+	subOnce    sync.Once
+}
+
+var instanceStreamHub = &systemInstanceStreamHub{subs: map[int]chan struct{}{}}
+
+// SubscribeSystemInstanceChanges 订阅实例变化信号，cancel 必须调用。
+func SubscribeSystemInstanceChanges() (<-chan struct{}, func()) {
+	hub := instanceStreamHub
+	hub.mu.Lock()
+	id := hub.nextID
+	hub.nextID++
+	ch := make(chan struct{}, systemInstanceStreamBuffer)
+	hub.subs[id] = ch
+	hub.mu.Unlock()
+
+	var once sync.Once
+	cancel := func() {
+		once.Do(func() {
+			hub.mu.Lock()
+			delete(hub.subs, id)
+			hub.mu.Unlock()
+		})
+	}
+	return ch, cancel
+}
+
+// NotifySystemInstanceChanged 告诉本节点与其他节点的订阅者重读实例快照。
+func NotifySystemInstanceChanged() {
+	instanceStreamHub.wake()
+	if !common.RedisEnabled || common.RDB == nil {
+		return
+	}
+	payload, err := common.Marshal(systemInstanceChangeEvent{Origin: instanceStreamHub.originID()})
+	if err != nil {
+		return
+	}
+	topic := fmt.Sprintf("%s:db:%d", systemInstanceStreamTopicPrefix, common.RDB.Options().DB)
+	if err := common.RDB.Publish(context.Background(), topic, payload).Err(); err != nil {
+		common.SysLog(common.LogText("failed to publish system instance change: %v", err))
+	}
+}
+
+// StartSystemInstanceStreamSubscriber 监听其他节点的心跳广播；没有 Redis 时退化为
+// 单节点推送，控制台仍会收到本节点心跳触发的更新。
+func StartSystemInstanceStreamSubscriber(ctx context.Context) {
+	rdb := common.RDB
+	if !common.RedisEnabled || rdb == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	hub := instanceStreamHub
+	hub.subOnce.Do(func() {
+		go func() {
+			topic := fmt.Sprintf("%s:db:%d", systemInstanceStreamTopicPrefix, rdb.Options().DB)
+			pubsub := rdb.Subscribe(ctx, topic)
+			defer pubsub.Close()
+			origin := hub.originID()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case message, ok := <-pubsub.Channel():
+					if !ok {
+						return
+					}
+					var event systemInstanceChangeEvent
+					if err := common.Unmarshal([]byte(message.Payload), &event); err != nil {
+						common.SysLog(common.LogText("failed to unmarshal system instance change event: %v", err))
+						continue
+					}
+					// 本节点发出的通知已在 NotifySystemInstanceChanged 里唤醒过一次。
+					if event.Origin == origin {
+						continue
+					}
+					hub.wake()
+				}
+			}
+		}()
+	})
+}
+
+// SystemInstanceSnapshot 读一次实例表并换算成带状态与带宽的响应；REST 与推送共用。
+func SystemInstanceSnapshot() ([]model.SystemInstanceResponse, error) {
+	instances, err := model.ListSystemInstances()
+	if err != nil {
+		return nil, err
+	}
+	now := common.GetTimestamp()
+	responses := make([]model.SystemInstanceResponse, 0, len(instances))
+	for _, instance := range instances {
+		responses = append(responses, instance.ToResponse(now))
+	}
+	return responses, nil
+}
+
+func (hub *systemInstanceStreamHub) wake() {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	for _, ch := range hub.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+			// 已有待消费信号，重复唤醒没有意义。
+		}
+	}
+}
+
+func (hub *systemInstanceStreamHub) originID() string {
+	hub.originOnce.Do(func() {
+		name := common.NodeName
+		if name == "" {
+			name = "node"
+		}
+		hub.origin = fmt.Sprintf("%s-%d-%d", name, os.Getpid(), time.Now().UnixNano())
+	})
+	return hub.origin
+}

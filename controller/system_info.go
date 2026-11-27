@@ -12,16 +12,10 @@ import (
 )
 
 func ListSystemInstances(c *gin.Context) {
-	instances, err := model.ListSystemInstances()
+	responses, err := service.SystemInstanceSnapshot()
 	if err != nil {
 		common.ApiError(c, err)
 		return
-	}
-
-	now := common.GetTimestamp()
-	responses := make([]model.SystemInstanceResponse, 0, len(instances))
-	for _, instance := range instances {
-		responses = append(responses, instance.ToResponse(now))
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -49,6 +43,7 @@ func DeleteStaleSystemInstances(c *gin.Context) {
 		return
 	}
 
+	service.NotifySystemInstanceChanged()
 	common.ApiSuccess(c, gin.H{
 		"deleted_count": deletedCount,
 	})
@@ -71,6 +66,7 @@ func DeleteStaleSystemInstance(c *gin.Context) {
 		return
 	}
 
+	service.NotifySystemInstanceChanged()
 	common.ApiSuccess(c, gin.H{
 		"deleted_count": 1,
 	})

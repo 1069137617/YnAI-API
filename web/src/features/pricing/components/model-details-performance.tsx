@@ -33,6 +33,7 @@ import {
   formatUptimePct,
   getSuccessRateTextClass,
 } from '@/features/performance-metrics/lib/format'
+import { movingAverage } from '@/features/performance-metrics/lib/smooth'
 import type {
   PerformanceGroup,
   PerformanceSeriesPoint,
@@ -90,20 +91,32 @@ function toUptimePct(value: number): number {
   return Math.round(clamped * 100) / 100
 }
 
+// 逐小时均值本身抖动很大，趋势图按 3 小时居中滑动平均绘制；悬停仍按同一
+// 平滑值展示，避免点位置与提示数字不一致。
+const TREND_WINDOW = 3
+
 function toLatencySeries(series: PerformanceSeriesPoint[]) {
-  return series
-    .filter((point) => point.avg_ttft_ms > 0)
-    .map((point) => ({
-      timestamp: new Date(point.ts * 1000).toISOString(),
-      group: 'latency',
-      ttft_ms: point.avg_ttft_ms,
-    }))
+  const points = series.filter((point) => point.avg_ttft_ms > 0)
+  const smoothed = movingAverage(
+    points.map((point) => point.avg_ttft_ms),
+    TREND_WINDOW
+  )
+  return points.map((point, index) => ({
+    timestamp: new Date(point.ts * 1000).toISOString(),
+    group: 'latency',
+    ttft_ms: Math.round(smoothed[index]),
+  }))
 }
 
 function toUptimeSeries(series: PerformanceSeriesPoint[]): UptimeDayPoint[] {
-  return series.map((point) => ({
+  const smoothed = movingAverage(
+    series.map((point) => toUptimePct(point.success_rate)),
+    TREND_WINDOW
+  )
+  return series.map((point, index) => ({
     date: new Date(point.ts * 1000).toISOString(),
-    uptime_pct: toUptimePct(point.success_rate),
+    uptime_pct: toUptimePct(smoothed[index]),
+    // 故障计数仍按原始小时值，平滑只影响曲线不掩盖发生过的事故。
     incidents: point.success_rate < 100 ? 1 : 0,
     outage_minutes: 0,
   }))
@@ -263,7 +276,7 @@ export function ModelDetailsPerformance(props: { model: PricingModel }) {
         <SectionHeader
           icon={Timer}
           title={t('Latency trend (last 24h)')}
-          description={t('Average TTFT')}
+          description={`${t('Average TTFT')} · ${t('3-hour moving average')}`}
         />
         <LatencyTrendChart series={latencySeries} />
       </section>
@@ -272,9 +285,9 @@ export function ModelDetailsPerformance(props: { model: PricingModel }) {
         <SectionHeader
           icon={HeartPulse}
           title={t('Availability (last 24h)')}
-          description={t(
+          description={`${t(
             'Success rate excludes business rejections and includes the current partial hour.'
-          )}
+          )} · ${t('3-hour moving average')}`}
           accent={
             incidentCount > 0 ? (
               <span className='inline-flex items-center gap-1 text-amber-600 dark:text-amber-400'>
