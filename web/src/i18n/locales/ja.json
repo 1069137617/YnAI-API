@@ -860,6 +860,7 @@
     "Average TPM": "平均TPM",
     "TTFT": "初回トークン",
     "Average TTFT": "平均 TTFT",
+    "Latest TTFT": "最新の TTFT",
     "Average TPS": "平均 TPS",
     "Average cache hit rate": "平均キャッシュヒット率",
     "Cache hit rate": "キャッシュヒット率",

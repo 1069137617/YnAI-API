@@ -860,6 +860,7 @@
     "Average TPM": "Average TPM",
     "TTFT": "TTFT",
     "Average TTFT": "Average TTFT",
+    "Latest TTFT": "Latest TTFT",
     "Average TPS": "Average TPS",
     "Average cache hit rate": "Average cache hit rate",
     "Cache hit rate": "Cache hit rate",

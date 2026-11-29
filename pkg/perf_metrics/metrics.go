@@ -147,6 +147,7 @@ func Record(sample Sample) {
 	if sample.OutputTokens > 0 && sample.GenerationMs > 0 {
 		sample.Tps = float64(sample.OutputTokens) * 1000 / float64(sample.GenerationMs)
 	}
+	trackLastSample(sample)
 
 	key := bucketKey{
 		model:    sample.Model,
@@ -344,6 +345,7 @@ func QuerySummaryAll(hours int, groups []string, recentModels ...string) (Summar
 		all.tpsCount += total.tpsCount
 		avgLatency := total.totalLatencyMs / total.requestCount
 		successRate := float64(total.successCount) / float64(total.requestCount) * 100
+		lastTtftMs, lastSampleTs := latestModelTtft(name, groups, modelBuckets[name])
 		models = append(models, ModelSummary{
 			ModelName:           name,
 			AvgTtftMs:           avg(total.ttftSumMs, total.ttftCount),
@@ -352,6 +354,8 @@ func QuerySummaryAll(hours int, groups []string, recentModels ...string) (Summar
 			AvgTps:              math.Round(avgTps(total)*100) / 100,
 			RecentSuccessSeries: recentSuccessSeries(modelBuckets[name]),
 			RequestCount:        total.requestCount,
+			LastTtftMs:          lastTtftMs,
+			LastSampleTs:        lastSampleTs,
 		})
 	}
 	sort.Slice(models, func(i, j int) bool {

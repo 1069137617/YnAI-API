@@ -62,6 +62,12 @@ export type PerfModelSummary = {
   avg_latency_ms: number
   success_rate: number
   avg_tps: number
+  /**
+   * 最近一次测到首字的延迟（毫秒）；为 0 或缺失时前端回退到窗口平均。
+   * `last_sample_ts` 是这次测量的 Unix 秒。
+   */
+  last_ttft_ms?: number
+  last_sample_ts?: number
   recent_success_series?: SuccessRatePoint[]
   request_count?: number
 }

@@ -860,6 +860,7 @@
     "Average TPM": "Среднее число транзакций в минуту",
     "TTFT": "TTFT",
     "Average TTFT": "Средний TTFT",
+    "Latest TTFT": "Последний TTFT",
     "Average TPS": "Средний TPS",
     "Average cache hit rate": "Средний процент попаданий в кэш",
     "Cache hit rate": "Попадания в кэш",

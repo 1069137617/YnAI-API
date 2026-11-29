@@ -81,6 +81,11 @@ type ModelSummary struct {
 	AvgTps              float64            `json:"avg_tps"`
 	RecentSuccessSeries []SuccessRatePoint `json:"recent_success_series,omitempty"`
 	RequestCount        int64              `json:"-"`
+	// LastTtftMs 是最近一次测到首字的延迟（毫秒），供模型广场卡片展示
+	// “最近一次测量”而不是窗口加权平均；LastSampleTs 是这次测量的 Unix 秒。
+	// 进程重启后尚未采到新样本时，退回最近一个有首字测量的小时均值。
+	LastTtftMs   int64 `json:"last_ttft_ms"`
+	LastSampleTs int64 `json:"last_sample_ts"`
 }
 
 type SummaryAllResult struct {

@@ -198,6 +198,40 @@ describe('model cards', () => {
     expect(statusStrip).not.toHaveClass('justify-between')
   })
 
+  it('shows the latest measured TTFT instead of the 24-hour average', () => {
+    render(
+      <ModelCard
+        model={pricingModel()}
+        onClick={vi.fn()}
+        perf={{
+          avg_latency_ms: 2400,
+          avg_ttft_ms: 1800,
+          last_ttft_ms: 480,
+          last_sample_ts: 1_760_000_000,
+          avg_tps: 42,
+          success_rate: 99,
+        }}
+      />
+    )
+    expect(screen.getByTitle('Latest TTFT')).toHaveTextContent('480ms')
+  })
+
+  it('falls back to the window average when no recent TTFT was measured', () => {
+    render(
+      <ModelCard
+        model={pricingModel()}
+        onClick={vi.fn()}
+        perf={{
+          avg_latency_ms: 2400,
+          avg_ttft_ms: 1800,
+          avg_tps: 42,
+          success_rate: 99,
+        }}
+      />
+    )
+    expect(screen.getByTitle('Latest TTFT')).toHaveTextContent('1.80s')
+  })
+
   it('shows server history for idle models while preserving the current window metrics', async () => {
     const request = vi.spyOn(api, 'get').mockResolvedValue({
       data: {

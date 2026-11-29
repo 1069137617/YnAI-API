@@ -19,6 +19,7 @@ func flushLoop() {
 		}
 		flushCompletedBuckets()
 		cleanupExpiredMetrics(setting.RetentionDays)
+		pruneLastSamples(24 * time.Hour)
 	}
 }
 
