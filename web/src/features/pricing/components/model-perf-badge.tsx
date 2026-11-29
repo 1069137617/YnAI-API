@@ -32,11 +32,11 @@ export type ModelPerfBadgeData = {
   window_end?: number
   avg_ttft_ms?: number
   /**
-   * 最近一次测到首字的延迟（毫秒）与测量时刻（Unix 秒）。卡片展示“最近一次
-   * 测量”，只有缺失或为 0 时才回退到窗口（24 小时）平均。
+   * 最近一小时该模型所有分组的平均首字延迟（毫秒）与参与平均的样本数。
+   * 样本数为 0 时前端回退到窗口（24 小时）平均。
    */
-  last_ttft_ms?: number
-  last_sample_ts?: number
+  recent_ttft_ms?: number
+  recent_ttft_count?: number
   avg_latency_ms: number
   success_rate: number
   avg_tps: number
@@ -53,8 +53,9 @@ export const ModelPerfBadge = memo(function ModelPerfBadge(
   props: ModelPerfBadgeProps
 ) {
   const { t } = useTranslation()
-  const lastTtftMs = props.perf?.last_ttft_ms ?? 0
-  const ttftMs = lastTtftMs > 0 ? lastTtftMs : (props.perf?.avg_ttft_ms ?? 0)
+  const recent = props.perf?.recent_ttft_ms ?? 0
+  const hasRecentTtft = (props.perf?.recent_ttft_count ?? 0) > 0 && recent > 0
+  const ttftMs = hasRecentTtft ? recent : (props.perf?.avg_ttft_ms ?? 0)
   const latencyText = formatLatency(ttftMs)
   const throughputText = formatThroughput(props.perf?.avg_tps ?? 0).replace(
     ' t/s',
@@ -128,7 +129,7 @@ export const ModelPerfBadge = memo(function ModelPerfBadge(
             )}
           </dd>
         </div>
-        <div title={t('Latest TTFT')} className='shrink-0'>
+        <div title={t('Hourly TTFT')} className='shrink-0'>
           <dt className='text-muted-foreground text-[11px] leading-4'>
             {t('TTFT')}
           </dt>

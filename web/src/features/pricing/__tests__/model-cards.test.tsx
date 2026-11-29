@@ -198,7 +198,7 @@ describe('model cards', () => {
     expect(statusStrip).not.toHaveClass('justify-between')
   })
 
-  it('shows the latest measured TTFT instead of the 24-hour average', () => {
+  it('shows the last-hour average TTFT instead of the 24-hour average', () => {
     render(
       <ModelCard
         model={pricingModel()}
@@ -206,17 +206,17 @@ describe('model cards', () => {
         perf={{
           avg_latency_ms: 2400,
           avg_ttft_ms: 1800,
-          last_ttft_ms: 480,
-          last_sample_ts: 1_760_000_000,
+          recent_ttft_ms: 480,
+          recent_ttft_count: 12,
           avg_tps: 42,
           success_rate: 99,
         }}
       />
     )
-    expect(screen.getByTitle('Latest TTFT')).toHaveTextContent('480ms')
+    expect(screen.getByTitle('Hourly TTFT')).toHaveTextContent('480ms')
   })
 
-  it('falls back to the window average when no recent TTFT was measured', () => {
+  it('falls back to the window average when the last hour measured no TTFT', () => {
     render(
       <ModelCard
         model={pricingModel()}
@@ -224,12 +224,14 @@ describe('model cards', () => {
         perf={{
           avg_latency_ms: 2400,
           avg_ttft_ms: 1800,
+          recent_ttft_ms: 0,
+          recent_ttft_count: 0,
           avg_tps: 42,
           success_rate: 99,
         }}
       />
     )
-    expect(screen.getByTitle('Latest TTFT')).toHaveTextContent('1.80s')
+    expect(screen.getByTitle('Hourly TTFT')).toHaveTextContent('1.80s')
   })
 
   it('shows server history for idle models while preserving the current window metrics', async () => {
@@ -241,7 +243,7 @@ describe('model cards', () => {
             {
               model_name: 'active-model',
               avg_latency_ms: 1200,
-          avg_ttft_ms: 1200,
+              avg_ttft_ms: 1200,
               avg_tps: 42,
               success_rate: 99.8,
               recent_success_series: [{ ts: 7200, success_rate: 0 }],
@@ -364,8 +366,12 @@ describe('model cards', () => {
         <ModelCard
           model={pricingModel()}
           onClick={vi.fn()}
-          perf={{ avg_latency_ms: 1200,
-          avg_ttft_ms: 1200, avg_tps: 42, success_rate }}
+          perf={{
+            avg_latency_ms: 1200,
+            avg_ttft_ms: 1200,
+            avg_tps: 42,
+            success_rate,
+          }}
         />
       )
       const metrics = screen.getByLabelText(
@@ -835,7 +841,7 @@ describe('model cards', () => {
           onClick={vi.fn()}
           perf={{
             avg_latency_ms: 1200,
-          avg_ttft_ms: 1200,
+            avg_ttft_ms: 1200,
             avg_tps: 42,
             success_rate: 100,
             recent_success_series: series,

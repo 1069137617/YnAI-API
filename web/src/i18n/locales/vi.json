@@ -860,7 +860,7 @@
     "Average TPM": "TPM trung bình",
     "TTFT": "TTFT",
     "Average TTFT": "TTFT trung bình",
-    "Latest TTFT": "TTFT gần nhất",
+    "Hourly TTFT": "TTFT trung bình một giờ gần nhất",
     "Average TPS": "TPS trung bình",
     "Average cache hit rate": "Tỷ lệ cache trung bình",
     "Cache hit rate": "Tỷ lệ cache",

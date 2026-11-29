@@ -860,7 +860,7 @@
     "Average TPM": "平均 TPM",
     "TTFT": "首字延遲",
     "Average TTFT": "平均首 Token 延遲",
-    "Latest TTFT": "最新首字延遲",
+    "Hourly TTFT": "最近一小時平均首字延遲",
     "Average TPS": "平均 TPS",
     "Average cache hit rate": "平均快取命中率",
     "Cache hit rate": "快取命中率",

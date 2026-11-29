@@ -860,7 +860,7 @@
     "Average TPM": "TPM moyen",
     "TTFT": "TTFT",
     "Average TTFT": "TTFT moyen",
-    "Latest TTFT": "Dernier TTFT",
+    "Hourly TTFT": "TTFT moyen de la dernière heure",
     "Average TPS": "TPS moyen",
     "Average cache hit rate": "Taux de cache moyen",
     "Cache hit rate": "Taux de cache",

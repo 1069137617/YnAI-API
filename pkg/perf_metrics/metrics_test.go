@@ -228,36 +228,37 @@ func TestBurstStreamFallsBackToTotalLatency(t *testing.T) {
 	assert.InDelta(t, 350, got.tpsSum, 25)
 }
 
-// 模型广场卡片展示的是最近一次测量的首字延迟：非流式或失败样本本身没有首字
-// 测量值，不能覆盖上一条有效测量；查询也要按可访问的分组隔离取值。
-func TestLatestTtftSampleFollowsNewestMeasuredRequest(t *testing.T) {
-	resetLastSamples()
-	t.Cleanup(resetLastSamples)
+// 模型广场卡片展示最近一小时的平均首字延迟：直接复用已聚合的小时桶（库里
+// flush 过的与热桶合并后的结果），不再看 24 小时窗口。
+func TestRecentTtftAveragesTheLastHour(t *testing.T) {
+	now := time.Now()
+	current := bucketStart(now.Unix())
+	previous := current - 3600
 
-	trackLastSample(Sample{Model: "m", Group: "a", HasTtft: true, TtftMs: 820})
-	trackLastSample(Sample{Model: "m", Group: "a"})
-	trackLastSample(Sample{Model: "m", Group: "a", Success: false})
+	t.Run("averages every group of the current hour", func(t *testing.T) {
+		got, count := recentTtft(map[int64]counters{
+			current:  {ttftSumMs: 1200, ttftCount: 4},
+			previous: {ttftSumMs: 9000, ttftCount: 10},
+		}, now)
+		assert.Equal(t, int64(300), got)
+		assert.Equal(t, int64(4), count)
+	})
 
-	ttft, ts, ok := latestTtftSample("m", nil)
-	require.True(t, ok)
-	assert.Equal(t, int64(820), ttft)
-	assert.NotZero(t, ts)
+	t.Run("falls back to the newest hour that measured a ttft", func(t *testing.T) {
+		got, count := recentTtft(map[int64]counters{
+			current:         {requestCount: 3},
+			previous:        {ttftSumMs: 2400, ttftCount: 3},
+			previous - 3600: {ttftSumMs: 9000, ttftCount: 10},
+		}, now)
+		assert.Equal(t, int64(800), got)
+		assert.Equal(t, int64(3), count)
+	})
 
-	trackLastSample(Sample{Model: "m", Group: "a", HasTtft: true, TtftMs: 640})
-	ttft, _, ok = latestTtftSample("m", []string{"a"})
-	require.True(t, ok)
-	assert.Equal(t, int64(640), ttft)
-
-	trackLastSample(Sample{Model: "m", Group: "b", HasTtft: true, TtftMs: 240})
-	ttft, _, ok = latestTtftSample("m", []string{"a"})
-	require.True(t, ok)
-	assert.Equal(t, int64(640), ttft, "其它分组的样本不能混进可访问分组")
-	ttft, _, ok = latestTtftSample("m", []string{"b"})
-	require.True(t, ok)
-	assert.Equal(t, int64(240), ttft)
-
-	_, _, ok = latestTtftSample("missing", nil)
-	assert.False(t, ok)
+	t.Run("reports no sample when the window never measured a ttft", func(t *testing.T) {
+		got, count := recentTtft(map[int64]counters{current: {requestCount: 5}}, now)
+		assert.Zero(t, got)
+		assert.Zero(t, count)
+	})
 }
 
 // TEST_PERF_MYSQL_DSN / TEST_PERF_POSTGRES_DSN optionally run the aggregation
@@ -337,9 +338,9 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			require.Len(t, summary.Models, 1)
 			assert.Equal(t, 99.01, summary.Models[0].SuccessRate)
 			assert.Equal(t, 99.01, summary.Models[0].RecentSuccessSeries[0].SuccessRate)
-			// 进程内还没有实时首字样本时，退回最近一个有首字测量的小时均值。
-			assert.Equal(t, int64(100), summary.Models[0].LastTtftMs)
-			assert.Equal(t, hour, summary.Models[0].LastSampleTs)
+			// 最近一小时没有首字样本时，退回最近一个测到首字的小时均值。
+			assert.Equal(t, int64(100), summary.Models[0].RecentTtftMs)
+			assert.Equal(t, int64(100), summary.Models[0].RecentTtftCount)
 			encoded, err := common.Marshal(summary)
 			require.NoError(t, err)
 			assert.NotContains(t, string(encoded), "request_count")
@@ -455,26 +456,38 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 				assert.Empty(t, history.RecentSuccessSeries["history-hot-expired"])
 			})
 
-			t.Run("summary prefers the newest measured ttft over the window average", func(t *testing.T) {
-				resetLastSamples()
-				t.Cleanup(resetLastSamples)
+			t.Run("summary averages the last hour across the groups the caller may read", func(t *testing.T) {
 				recordedAt := time.Now()
-				for _, ttft := range []time.Duration{900 * time.Millisecond, 400 * time.Millisecond} {
+				for _, tc := range []struct {
+					group string
+					ttft  time.Duration
+				}{{"a", 900 * time.Millisecond}, {"b", 300 * time.Millisecond}} {
 					RecordRelayResult(context.Background(), &relaycommon.RelayInfo{
 						OriginModelName:   "test-model",
-						UsingGroup:        "a",
+						UsingGroup:        tc.group,
 						IsStream:          true,
 						StartTime:         recordedAt.Add(-3 * time.Second),
-						FirstResponseTime: recordedAt.Add(-3*time.Second + ttft),
+						FirstResponseTime: recordedAt.Add(-3*time.Second + tc.ttft),
 					}, nil)
 				}
 
-				latest, err := QuerySummaryAll(24, groups, "test-model")
-				require.NoError(t, err)
-				summaries := lo.KeyBy(latest.Models, func(m ModelSummary) string { return m.ModelName })
-				require.Contains(t, summaries, "test-model")
-				assert.Equal(t, int64(400), summaries["test-model"].LastTtftMs)
-				assert.NotEqual(t, summaries["test-model"].AvgTtftMs, summaries["test-model"].LastTtftMs)
+				summaries := func(t *testing.T, allowed []string) map[string]ModelSummary {
+					t.Helper()
+					summary, err := QuerySummaryAll(24, allowed, "test-model")
+					require.NoError(t, err)
+					return lo.KeyBy(summary.Models, func(m ModelSummary) string { return m.ModelName })
+				}
+				all := summaries(t, groups)
+				require.Contains(t, all, "test-model")
+				assert.Equal(t, int64(600), all["test-model"].RecentTtftMs)
+				assert.Equal(t, int64(2), all["test-model"].RecentTtftCount)
+				assert.NotEqual(t, all["test-model"].AvgTtftMs, all["test-model"].RecentTtftMs)
+
+				// 只能看 a 组时，b 组的样本不能混进平均值。
+				onlyA := summaries(t, []string{"a"})
+				require.Contains(t, onlyA, "test-model")
+				assert.Equal(t, int64(900), onlyA["test-model"].RecentTtftMs)
+				assert.Equal(t, int64(1), onlyA["test-model"].RecentTtftCount)
 			})
 		})
 	}
