@@ -17,9 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { ChevronDown, Globe, Plus } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
+import { Dialog } from '@/components/dialog'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import {
@@ -43,7 +45,8 @@ import { useApiKeys } from './api-keys-provider'
 
 export function ApiKeysPrimaryButtons() {
   const { t } = useTranslation()
-  const { setOpen } = useApiKeys()
+  const { setOpen, setCreateMode } = useApiKeys()
+  const [typeDialogOpen, setTypeDialogOpen] = useState(false)
   const { status, loading } = useStatus()
   const { items } = useApiInfo()
   const serverAddress =
@@ -112,10 +115,52 @@ export function ApiKeysPrimaryButtons() {
           )}
         </PopoverContent>
       </Popover>
-      <Button size='sm' onClick={() => setOpen('create')}>
+      <Button size='sm' onClick={() => setTypeDialogOpen(true)}>
         <Plus className='h-4 w-4' />
         {t('Create API Key')}
       </Button>
+
+      <Dialog
+        open={typeDialogOpen}
+        onOpenChange={setTypeDialogOpen}
+        title={t('Choose the key type')}
+        description={t('This cannot be changed after the key is created.')}
+      >
+        <div className='grid gap-3 sm:grid-cols-2'>
+          <Button
+            type='button'
+            variant='outline'
+            className='h-auto w-full flex-col items-start gap-1 p-4 text-left whitespace-normal'
+            onClick={() => {
+              setCreateMode('normal')
+              setTypeDialogOpen(false)
+              setOpen('create')
+            }}
+          >
+            <span className='font-medium'>{t('Standard key')}</span>
+            <span className='text-muted-foreground text-xs font-normal'>
+              {t('Uses a single group. Its models come from that group only.')}
+            </span>
+          </Button>
+          <Button
+            type='button'
+            variant='outline'
+            className='h-auto w-full flex-col items-start gap-1 p-4 text-left whitespace-normal'
+            onClick={() => {
+              setCreateMode('aggregate')
+              setTypeDialogOpen(false)
+              setOpen('create')
+            }}
+          >
+            <span className='font-medium'>{t('Aggregate key')}</span>
+            <span className='text-muted-foreground text-xs font-normal'>
+              {t(
+                'Uses several groups and can call every model enabled in them.'
+              )}
+            </span>
+          </Button>
+        </div>
+      </Dialog>
     </div>
   )
 }

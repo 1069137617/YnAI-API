@@ -56,9 +56,7 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
           ctx.addIssue({
             code: 'custom',
             path: ['auto_groups'],
-            message: t(
-              'Select at least one Auto group or restore global Auto.'
-            ),
+            message: t('Select at least one group'),
           })
         }
 
@@ -120,8 +118,18 @@ export const API_KEY_FORM_DEFAULT_VALUES: ApiKeyFormValues = {
 }
 
 export function getApiKeyFormDefaultValues(
-  defaultUseAutoGroup: boolean
+  defaultUseAutoGroup: boolean,
+  aggregate = false
 ): ApiKeyFormValues {
+  if (aggregate) {
+    return {
+      ...API_KEY_FORM_DEFAULT_VALUES,
+      group: 'auto',
+      auto_groups_mode: 'custom',
+      auto_groups: [],
+      cross_group_retry: false,
+    }
+  }
   return {
     ...API_KEY_FORM_DEFAULT_VALUES,
     group: defaultUseAutoGroup ? 'auto' : DEFAULT_GROUP,
@@ -159,7 +167,8 @@ export function transformFormDataToPayload(
       data.group === 'auto' && data.auto_groups_mode === 'custom'
         ? data.auto_groups
         : [],
-    cross_group_retry: data.group === 'auto' ? !!data.cross_group_retry : false,
+    // An aggregate key never switches groups after a failure.
+    cross_group_retry: false,
   }
 }
 

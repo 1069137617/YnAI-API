@@ -2990,7 +2990,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相關項目",
     "footer.defaultCopyright": "版權所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
+    "footer.newapi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
     "For a stronger password": "讓密碼更強",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "進階自訂渠道僅對 /v1/responses 且不做協定轉換的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "對於 2025 年 5 月 10 日之後新增的渠道，在部署時無需從模型名稱中移除 \".\"",
@@ -7811,5 +7811,20 @@
     "WebSocket live tail": "WebSocket 即時推送",
     "By clicking sign in, you agree to our": "點擊登入即表示您同意我們的",
     "By creating an account, you agree to our": "建立帳戶即表示您同意我們的"
-  }
+  },
+  "Aggregate": "聚合",
+  "Aggregate key": "聚合金鑰",
+  "Standard key": "一般金鑰",
+  "Choose the key type": "選擇金鑰類型",
+  "This cannot be changed after the key is created.": "建立後不可變更。",
+  "Uses a single group. Its models come from that group only.": "僅使用一個分組，模型來自該分組。",
+  "Uses several groups and can call every model enabled in them.": "使用多個分組，可呼叫這些分組下所有已啟用模型。",
+  "Create aggregate API key": "建立聚合金鑰",
+  "Update aggregate API key": "更新聚合金鑰",
+  "This key can use the models enabled in every selected group.": "此金鑰可使用所選分組中啟用的所有模型。",
+  "Groups": "分組",
+  "Models from every selected group are available. A model shared by several groups is served by the first group in this order.": "所選分組下的模型皆可用；同一模型出現在多個分組時，依此順序由第一個分組提供。",
+  "This key can use the models enabled in these groups. A model shared by several groups is served by the first one in this order, and a failure does not switch groups.": "此金鑰可使用這些分組中啟用的模型；同一模型出現在多個分組時，依此順序由第一個分組提供，失敗不會切換分組。",
+  "An aggregate token requires at least one group": "聚合金鑰至少選擇一個分組",
+  "Select at least one group": "至少選擇一個分組"
 }

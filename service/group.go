@@ -1,6 +1,7 @@
 package service
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -70,6 +71,41 @@ func GetUserAutoGroup(userGroup string) []string {
 	return autoGroups
 }
 
+// GetUserSelectableGroups returns every group the user may bind to a token, in a
+// stable order: the administrator's Auto list first (that order is the intended
+// preference), then the remaining usable groups sorted by name.
+// 返回用户可绑定到令牌的全部分组：先按系统「自动分组」列表的顺序，再按名称补齐其余可用分组。
+func GetUserSelectableGroups(userGroup string) []string {
+	usable := GetUserUsableGroups(userGroup)
+	seen := make(map[string]struct{}, len(usable))
+	groups := make([]string, 0, len(usable))
+	appendGroup := func(group string) {
+		if !IsUserSelectableGroup(userGroup, group) {
+			return
+		}
+		if _, ok := seen[group]; ok {
+			return
+		}
+		seen[group] = struct{}{}
+		groups = append(groups, group)
+	}
+	for _, group := range setting.GetAutoGroups() {
+		appendGroup(group)
+	}
+	rest := make([]string, 0, len(usable))
+	for group := range usable {
+		if _, ok := seen[group]; ok {
+			continue
+		}
+		rest = append(rest, group)
+	}
+	slices.Sort(rest)
+	for _, group := range rest {
+		appendGroup(group)
+	}
+	return groups
+}
+
 // FilterUserTokenAutoGroups applies current permissions before the current
 // per-token limit. It intentionally does not fall back to the global Auto list.
 func FilterUserTokenAutoGroups(userGroup string, groups []string) []string {
@@ -92,13 +128,13 @@ func FilterUserTokenAutoGroups(userGroup string, groups []string) []string {
 	return filtered
 }
 
-// GetRequestAutoGroups resolves the ordered Auto groups for the current token.
-// The absence of the context value means that the token inherits the complete
-// global Auto list; a present (even empty) value is an explicit token snapshot.
+// GetRequestAutoGroups resolves the ordered candidate groups for the current token.
+// The absence of the context value means the token inherits every group its user
+// may bind; a present (even empty) value is an explicit token snapshot.
 func GetRequestAutoGroups(c *gin.Context, userGroup string) []string {
 	value, ok := common.GetContextKey(c, constant.ContextKeyTokenAutoGroups)
 	if !ok {
-		return GetUserAutoGroup(userGroup)
+		return GetUserSelectableGroups(userGroup)
 	}
 	groups, ok := value.([]string)
 	if !ok {

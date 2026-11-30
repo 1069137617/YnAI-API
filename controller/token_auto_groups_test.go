@@ -71,7 +71,7 @@ func newTokenAutoGroupsAuthenticatedContext(t *testing.T, method string, target 
 	return ctx, recorder
 }
 
-func TestAddTokenEmptyAutoGroupsInheritGlobalAuto(t *testing.T) {
+func TestAddTokenAggregateRequiresGroups(t *testing.T) {
 	tests := []struct {
 		name         string
 		includeField bool
@@ -95,16 +95,10 @@ func TestAddTokenEmptyAutoGroupsInheritGlobalAuto(t *testing.T) {
 			AddToken(ctx)
 
 			response := decodeAPIResponse(t, recorder)
-			require.True(t, response.Success, response.Message)
-			var token model.Token
-			require.NoError(t, model.DB.Where("name = ?", request["name"]).First(&token).Error)
-			assert.Empty(t, token.AutoGroups)
-			assert.True(t, token.CrossGroupRetry)
-			payload, err := common.Marshal(buildMaskedTokenResponse(&token))
-			require.NoError(t, err)
-			var responseData map[string]any
-			require.NoError(t, common.Unmarshal(payload, &responseData))
-			assert.Nil(t, responseData["auto_groups"])
+			assert.False(t, response.Success)
+			var count int64
+			require.NoError(t, model.DB.Model(&model.Token{}).Count(&count).Error)
+			assert.Zero(t, count)
 		})
 	}
 }
@@ -141,13 +135,14 @@ func TestUpdateTokenAutoGroupsTriStateAndNonAutoCleanup(t *testing.T) {
 		includeField       bool
 		value              any
 		group              string
+		wantSuccess        bool
 		expectedAutoGroups string
 		expectedRetry      bool
 	}{
-		{name: "omitted preserves", group: "auto", expectedAutoGroups: `["vip","default"]`, expectedRetry: true},
-		{name: "null inherits", includeField: true, value: nil, group: "auto", expectedRetry: true},
-		{name: "empty inherits", includeField: true, value: []string{}, group: "auto", expectedRetry: true},
-		{name: "non auto clears and disables retry", includeField: true, value: []string{"vip"}, group: "default"},
+		{name: "omitted preserves", group: "auto", wantSuccess: true, expectedAutoGroups: `["vip","default"]`, expectedRetry: true},
+		{name: "null rejected", includeField: true, value: nil, group: "auto", expectedAutoGroups: `["vip","default"]`, expectedRetry: true},
+		{name: "empty rejected", includeField: true, value: []string{}, group: "auto", expectedAutoGroups: `["vip","default"]`, expectedRetry: true},
+		{name: "non auto clears and disables retry", includeField: true, value: []string{"vip"}, group: "default", wantSuccess: true},
 	}
 
 	for _, test := range tests {
@@ -170,7 +165,11 @@ func TestUpdateTokenAutoGroupsTriStateAndNonAutoCleanup(t *testing.T) {
 			ctx, recorder := newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, "/api/token/", request, user.Id)
 			UpdateToken(ctx)
 			response := decodeAPIResponse(t, recorder)
-			require.True(t, response.Success, response.Message)
+			if test.wantSuccess {
+				require.True(t, response.Success, response.Message)
+			} else {
+				assert.False(t, response.Success)
+			}
 
 			var updated model.Token
 			require.NoError(t, model.DB.First(&updated, token.Id).Error)
@@ -215,7 +214,7 @@ func TestAddTokenRejectsInvalidAutoGroups(t *testing.T) {
 	}
 }
 
-func TestGetTokenAutoGroupsReturnsFullFilteredGlobalOrderAndLimit(t *testing.T) {
+func TestGetTokenAutoGroupsReturnsSelectableGroupsInOrder(t *testing.T) {
 	configureTokenAutoGroupsTest(t, "1", `["vip","missing","default"]`)
 	user := setupTokenAutoGroupsControllerTest(t)
 

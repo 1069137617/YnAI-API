@@ -120,9 +120,7 @@ describe('API key Auto group form mapping', () => {
     expect(result.success).toBe(false)
     if (result.success) return
     expect(result.error.issues[0]?.path).toEqual(['auto_groups'])
-    expect(result.error.issues[0]?.message).toBe(
-      'Select at least one Auto group or restore global Auto.'
-    )
+    expect(result.error.issues[0]?.message).toBe('Select at least one group')
   })
 
   test('submits a valid custom snapshot in its configured order', () => {

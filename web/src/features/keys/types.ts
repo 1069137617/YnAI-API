@@ -113,3 +113,9 @@ export type ApiKeysDialogType =
   | 'delete'
   | 'batch-delete'
   | 'cc-switch'
+
+/**
+ * Standard keys bind a single group. Aggregate keys bind an ordered list of
+ * groups and may use every model enabled in them.
+ */
+export type ApiKeyCreateMode = 'normal' | 'aggregate'

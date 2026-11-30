@@ -47,6 +47,16 @@ func TestGetRequestAutoGroupsInheritedListIsNotLimited(t *testing.T) {
 	assert.Equal(t, []string{"vip", "default", "svip"}, groups)
 }
 
+func TestGetRequestAutoGroupsInheritsEverySelectableGroup(t *testing.T) {
+	configureRequestAutoGroupsTest(t)
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["vip"]`))
+	ctx := newRequestAutoGroupsContext()
+
+	groups := GetRequestAutoGroups(ctx, "default")
+
+	assert.Equal(t, []string{"vip", "default", "svip"}, groups)
+}
+
 func TestGetRequestAutoGroupsFiltersBeforeApplyingCurrentLimit(t *testing.T) {
 	configureRequestAutoGroupsTest(t)
 	ctx := newRequestAutoGroupsContext()

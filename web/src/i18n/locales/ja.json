@@ -2990,7 +2990,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For a stronger password": "より強いパスワードにするには",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高度なカスタムチャネルでは、プロトコル変換を行わない /v1/responses ルートにのみ適用されます。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
@@ -7811,5 +7811,20 @@
     "WebSocket live tail": "WebSocket live tail",
     "By clicking sign in, you agree to our": "サインインをクリックすると、以下に同意したことになります：",
     "By creating an account, you agree to our": "アカウントを作成すると、以下に同意したことになります："
-  }
+  },
+  "Aggregate": "集約",
+  "Aggregate key": "集約キー",
+  "Standard key": "標準キー",
+  "Choose the key type": "キーの種類を選択",
+  "This cannot be changed after the key is created.": "作成後は変更できません。",
+  "Uses a single group. Its models come from that group only.": "1つのグループのみ。モデルはそのグループのものです。",
+  "Uses several groups and can call every model enabled in them.": "複数のグループ。有効なモデルをすべて利用できます。",
+  "Create aggregate API key": "集約キーを作成",
+  "Update aggregate API key": "集約キーを更新",
+  "This key can use the models enabled in every selected group.": "このキーは選択した各グループで有効なモデルを利用できます。",
+  "Groups": "グループ",
+  "Models from every selected group are available. A model shared by several groups is served by the first group in this order.": "選択した各グループのモデルを利用できます。複数グループにあるモデルは、この順序で最初のグループが処理します。",
+  "This key can use the models enabled in these groups. A model shared by several groups is served by the first one in this order, and a failure does not switch groups.": "このキーはこれらのグループで有効なモデルを利用できます。複数グループにあるモデルはこの順序で最初のグループが処理し、失敗してもグループを切り替えません。",
+  "An aggregate token requires at least one group": "集約キーには少なくとも1つのグループが必要です",
+  "Select at least one group": "グループを1つ以上選択してください"
 }

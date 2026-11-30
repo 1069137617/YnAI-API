@@ -182,7 +182,7 @@ func GetTokenAutoGroups(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, gin.H{
-		"groups":    service.GetUserAutoGroup(userGroup),
+		"groups":    service.GetUserSelectableGroups(userGroup),
 		"max_count": setting.GetMaxTokenAutoGroups(),
 	})
 }
@@ -334,6 +334,10 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	if token.Group == "auto" {
+		if !request.AutoGroups.Set || len(request.AutoGroups.Groups) == 0 {
+			common.ApiErrorT(c, "An aggregate token requires at least one group")
+			return
+		}
 		if !setTokenAutoGroups(c, &token, request.AutoGroups.Groups) {
 			return
 		}
@@ -465,6 +469,10 @@ func UpdateToken(c *gin.Context) {
 			cleanToken.CrossGroupRetry = false
 			_ = cleanToken.SetAutoGroups(nil)
 		} else if request.AutoGroups.Set {
+			if len(request.AutoGroups.Groups) == 0 {
+				common.ApiErrorT(c, "An aggregate token requires at least one group")
+				return
+			}
 			if !setTokenAutoGroups(c, cleanToken, request.AutoGroups.Groups) {
 				return
 			}

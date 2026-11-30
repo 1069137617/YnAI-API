@@ -29,11 +29,12 @@ import {
 import { useMediaQuery } from '@/hooks'
 import { cn } from '@/lib/utils'
 
-import { GroupRatioBadge, type GroupRatio } from './auto-group-visuals'
+import type { GroupRatio } from './auto-group-visuals'
 
 type ApiKeyGroupCellProps = {
   crossGroupRetry: boolean
   group: string
+  autoGroups?: string[]
   ratio?: GroupRatio
   shouldReduceMotion: boolean
 }
@@ -65,6 +66,8 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
     )
   }
 
+  const autoGroups = (props.autoGroups ?? []).filter(Boolean)
+
   return (
     <Tooltip>
       <TooltipTrigger
@@ -73,28 +76,28 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
             data-api-key-group-cell='auto'
             tabIndex={0}
             className={cn(
-              'ml-0 gap-3 overflow-visible text-xs',
+              'ml-0 gap-2 overflow-visible text-xs',
               isMobile ? 'w-full justify-between' : 'max-w-50'
             )}
           />
         }
       >
         <StatusBadge
-          label={t('Cross-group')}
+          label={t('Aggregate')}
           variant='info'
           copyable={false}
           className='px-0'
         />
-        <GroupRatioBadge
-          ratio={props.ratio}
-          isAuto
-          shouldReduceMotion={props.shouldReduceMotion}
-        />
+        {autoGroups.length > 0 && (
+          <span className='text-muted-foreground min-w-0 truncate'>
+            {autoGroups.join(' → ')}
+          </span>
+        )}
       </TooltipTrigger>
       <TooltipContent>
         <span className='text-xs'>
           {t(
-            'Automatically selects the best available group with circuit breaker mechanism'
+            'This key can use the models enabled in these groups. A model shared by several groups is served by the first one in this order, and a failure does not switch groups.'
           )}
         </span>
       </TooltipContent>

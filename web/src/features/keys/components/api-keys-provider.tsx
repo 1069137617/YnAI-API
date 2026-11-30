@@ -24,11 +24,13 @@ import { handleServerError } from '@/lib/handle-server-error'
 
 import { fetchTokenKey, fetchTokenKeysBatch } from '../api'
 import { ERROR_MESSAGES } from '../constants'
-import type { ApiKey, ApiKeysDialogType } from '../types'
+import type { ApiKey, ApiKeyCreateMode, ApiKeysDialogType } from '../types'
 
 type ApiKeysContextType = {
   open: ApiKeysDialogType | null
   setOpen: (str: ApiKeysDialogType | null) => void
+  createMode: ApiKeyCreateMode
+  setCreateMode: React.Dispatch<React.SetStateAction<ApiKeyCreateMode>>
   currentRow: ApiKey | null
   setCurrentRow: React.Dispatch<React.SetStateAction<ApiKey | null>>
   refreshTrigger: number
@@ -48,6 +50,7 @@ const ApiKeysContext = React.createContext<ApiKeysContextType | null>(null)
 export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation()
   const [open, setOpen] = useDialogState<ApiKeysDialogType>(null)
+  const [createMode, setCreateMode] = useState<ApiKeyCreateMode>('normal')
   const [currentRow, setCurrentRow] = useState<ApiKey | null>(null)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [resolvedKey, setResolvedKey] = useState('')
@@ -159,6 +162,8 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
       value={{
         open,
         setOpen,
+        createMode,
+        setCreateMode,
         currentRow,
         setCurrentRow,
         refreshTrigger,

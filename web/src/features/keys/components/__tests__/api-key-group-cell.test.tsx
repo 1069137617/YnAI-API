@@ -25,17 +25,20 @@ const { I18nextProvider, initReactI18next } = await import('react-i18next')
 const { TooltipProvider } = await import('@/components/ui/tooltip')
 const { ApiKeyGroupCell } = await import('../api-key-group-cell')
 
+const tooltipText =
+  'This key can use the models enabled in these groups. A model shared by several groups is served by the first one in this order, and a failure does not switch groups.'
+
 const i18n = createInstance()
 await i18n.use(initReactI18next).init({
   lng: 'en',
   resources: {
     en: {
       translation: {
-        Auto: 'Auto',
-        'Cross-group': 'Cross-group',
-        Ratio: 'Ratio',
-        'Automatically selects the best available group with circuit breaker mechanism':
-          'Automatically selects the best available group with circuit breaker mechanism',
+        Aggregate: 'Aggregate',
+        [tooltipText]: tooltipText,
+        'User Group': 'User Group',
+        Inherited: 'Inherited',
+        'Follow user group': 'Follow user group',
       },
     },
   },
@@ -43,6 +46,7 @@ await i18n.use(initReactI18next).init({
 
 function CellHarness(props: {
   group: string
+  autoGroups?: string[]
   ratio?: number | string
   crossGroupRetry?: boolean
   shouldReduceMotion?: boolean
@@ -52,6 +56,7 @@ function CellHarness(props: {
       <TooltipProvider>
         <ApiKeyGroupCell
           group={props.group}
+          autoGroups={props.autoGroups}
           ratio={props.ratio}
           crossGroupRetry={props.crossGroupRetry ?? false}
           shouldReduceMotion={props.shouldReduceMotion ?? false}
@@ -62,39 +67,20 @@ function CellHarness(props: {
 }
 
 describe('API key group table cell', () => {
-  test('keeps the group and compact localized multiplier together with one subtle flowing edge', () => {
-    const { container } = render(
-      <CellHarness group='auto' ratio='自动' crossGroupRetry />
-    )
-    const group = screen.getByText('Cross-group')
-    const multiplier = screen
-      .getByText('Auto')
-      .closest<HTMLElement>('[data-slot="badge"]')
-    expect(group).toBeInTheDocument()
-    expect(multiplier).toHaveClass('h-5', 'min-w-12', 'rounded-md')
-    expect(multiplier).not.toHaveTextContent('Ratio')
-    expect(container).not.toHaveTextContent('自动')
-    expect(container.querySelector('[data-auto-group-frame]')).toBeNull()
-    const flow = container.querySelector('[data-auto-group-flow-border]')
-    expect(flow).toHaveClass('auto-group-flow-border-subtle')
-    expect(flow).toHaveAttribute('aria-hidden', 'true')
-    expect(group.closest('[data-api-key-group-cell]')).toContainElement(
-      multiplier
-    )
-  })
+  test('shows an aggregate key with its ordered groups and no invented multiplier', () => {
+    render(<CellHarness group='auto' autoGroups={['vip', 'default']} />)
 
-  test('keeps the automatic tag visible but static when reduced motion is requested', () => {
-    const { container } = render(
-      <CellHarness group='auto' ratio='Auto' shouldReduceMotion />
-    )
-    expect(screen.getByText('Auto')).toBeInTheDocument()
-    expect(container.querySelector('[data-auto-group-flow-border]')).toBeNull()
-  })
-
-  test('does not invent a multiplier while automatic ratio data is unavailable', () => {
-    render(<CellHarness group='auto' />)
-    expect(screen.getByText('Cross-group')).toBeInTheDocument()
+    expect(screen.getByText('Aggregate')).toBeInTheDocument()
+    expect(screen.getByText('vip → default')).toBeInTheDocument()
     expect(screen.queryByText('Auto')).not.toBeInTheDocument()
+    expect(screen.queryByText('Cross-group')).not.toBeInTheDocument()
+  })
+
+  test('keeps the aggregate tag visible when no groups are stored', () => {
+    render(<CellHarness group='auto' autoGroups={[]} />)
+
+    expect(screen.getByText('Aggregate')).toBeInTheDocument()
+    expect(screen.queryByText('→')).not.toBeInTheDocument()
   })
 
   test.each([

@@ -62,7 +62,6 @@ import {
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { RelatedPolicyLink } from '@/features/system-settings/request-policies/related-policy-link'
 import { useStatus } from '@/hooks/use-status'
 import { getUserModels, getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
@@ -109,15 +108,15 @@ export function ApiKeysMutateDrawer({
   const { t } = useTranslation()
   const isUpdate = !!currentRow
   const currentRowId = currentRow?.id
-  const { triggerRefresh } = useApiKeys()
-  const { status, loading: statusLoading } = useStatus()
+  const { triggerRefresh, createMode } = useApiKeys()
+  const isAggregateCreate = !isUpdate && createMode === 'aggregate'
+  const isAggregate = isAggregateCreate || (isUpdate && currentRow?.group === 'auto')
+  const { loading: statusLoading } = useStatus()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [initializedTarget, setInitializedTarget] = useState<string | null>(
     null
   )
-  const defaultUseAutoGroup = status?.default_use_auto_group === true
-
   // Fetch models
   const { data: modelsData } = useQuery({
     queryKey: ['user-models'],
@@ -172,7 +171,6 @@ export function ApiKeysMutateDrawer({
       })),
     [groupsData, t]
   )
-  const backendHasAuto = groups.some((g) => g.value === 'auto')
   const availableAutoGroupNames = useMemo(
     () => groups.filter((group) => group.value !== 'auto').map((g) => g.value),
     [groups]
@@ -202,15 +200,13 @@ export function ApiKeysMutateDrawer({
 
   const form = useForm<ApiKeyFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: getApiKeyFormDefaultValues(defaultUseAutoGroup),
+    defaultValues: getApiKeyFormDefaultValues(false, isAggregateCreate),
   })
 
   // Load existing data when updating
   useEffect(() => {
     if (!open) {
-      form.reset(
-        getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
-      )
+      form.reset(getApiKeyFormDefaultValues(false, isAggregateCreate))
       setInitializedTarget(null)
       return
     }
@@ -239,9 +235,7 @@ export function ApiKeysMutateDrawer({
         setInitializedTarget(target)
       }
     } else {
-      form.reset(
-        getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
-      )
+      form.reset(getApiKeyFormDefaultValues(false, isAggregateCreate))
       setInitializedTarget(target)
     }
   }, [
@@ -249,9 +243,7 @@ export function ApiKeysMutateDrawer({
     isUpdate,
     currentRow,
     form,
-    defaultUseAutoGroup,
     statusLoading,
-    backendHasAuto,
     groupsFetched,
     groupsFetching,
     autoGroupsFetched,
@@ -262,16 +254,24 @@ export function ApiKeysMutateDrawer({
     availableAutoGroupNames,
     maxAutoGroups,
     initializedTarget,
+    isAggregateCreate,
   ])
 
   const formTarget =
     isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
   const isFormInitialized = initializedTarget === formTarget
   const selectedGroup = form.watch('group')
+  const groupOptions = useMemo(
+    () =>
+      isAggregate
+        ? groups
+        : groups.filter((group) => group.value !== 'auto'),
+    [groups, isAggregate]
+  )
 
   // Correct group after groups load: if the form value is not in available groups, fall back
   useEffect(() => {
-    if (groups.length === 0) return
+    if (isAggregate || groups.length === 0) return
     const currentGroup = selectedGroup
     if (currentGroup && !groups.some((g) => g.value === currentGroup)) {
       const fallback =
@@ -285,7 +285,7 @@ export function ApiKeysMutateDrawer({
         form.setValue('cross_group_retry', false)
       }
     }
-  }, [groups, form, selectedGroup])
+  }, [groups, form, selectedGroup, isAggregate])
 
   const onSubmit = async (data: ApiKeyFormValues) => {
     setIsSubmitting(true)
@@ -367,8 +367,20 @@ export function ApiKeysMutateDrawer({
   const quotaPlaceholder = tokensOnly
     ? t('Enter quota in tokens')
     : t('Enter quota in {{currency}}', { currency: currencyLabel })
-  const autoGroupsMode = form.watch('auto_groups_mode')
   const unlimitedQuota = form.watch('unlimited_quota')
+
+  let drawerTitle = isUpdate ? t('Update API Key') : t('Create API Key')
+  let drawerDescription = isUpdate
+    ? t('Update the API key by providing necessary info.')
+    : t('Add a new API key by providing necessary info.')
+  if (isAggregate) {
+    drawerTitle = isUpdate
+      ? t('Update aggregate API key')
+      : t('Create aggregate API key')
+    drawerDescription = t(
+      'This key can use the models enabled in every selected group.'
+    )
+  }
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -376,14 +388,8 @@ export function ApiKeysMutateDrawer({
         className={sideDrawerContentClassName('max-w-none sm:!max-w-[620px]')}
       >
         <SheetHeader className={sideDrawerHeaderClassName()}>
-          <SheetTitle>
-            {isUpdate ? t('Update API Key') : t('Create API Key')}
-          </SheetTitle>
-          <SheetDescription>
-            {isUpdate
-              ? t('Update the API key by providing necessary info.')
-              : t('Add a new API key by providing necessary info.')}
-          </SheetDescription>
+          <SheetTitle>{drawerTitle}</SheetTitle>
+          <SheetDescription>{drawerDescription}</SheetDescription>
         </SheetHeader>
         <Form {...form}>
           <form
@@ -414,60 +420,26 @@ export function ApiKeysMutateDrawer({
                 )}
               />
 
-              <FormField
-                control={form.control}
-                name='group'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('Group')}</FormLabel>
-                    <FormControl>
-                      <ApiKeyGroupCombobox
-                        options={groups}
-                        value={field.value}
-                        onValueChange={(group) => {
-                          field.onChange(group)
-                          if (group === 'auto') {
-                            form.setValue('cross_group_retry', true, {
-                              shouldDirty: true,
-                            })
-                            return
-                          }
-                          form.setValue('cross_group_retry', false, {
-                            shouldDirty: true,
-                          })
-                        }}
-                        placeholder={t('Select a group')}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {selectedGroup === 'auto' && (
+              {isAggregate ? (
                 <FormField
                   control={form.control}
                   name='auto_groups'
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>{t('Auto group order')}</FormLabel>
+                      <FormLabel>{t('Groups')}</FormLabel>
                       <FormDescription>
                         {t(
-                          'Choose and order the groups this API key will try.'
+                          'Models from every selected group are available. A model shared by several groups is served by the first group in this order.'
                         )}
                       </FormDescription>
                       <FormControl>
                         <AutoGroupOrderEditor
                           value={field.value}
-                          mode={autoGroupsMode}
-                          options={groups}
+                          mode='custom'
+                          options={groupOptions}
                           globalOptions={globalAutoGroupOptions}
                           maxCount={maxAutoGroups}
                           onChange={(value) => {
-                            form.setValue('auto_groups_mode', value.mode, {
-                              shouldDirty: true,
-                              shouldValidate: false,
-                            })
                             form.setValue(
                               'auto_groups',
                               value.groups.slice(0, maxAutoGroups),
@@ -483,31 +455,22 @@ export function ApiKeysMutateDrawer({
                     </FormItem>
                   )}
                 />
-              )}
-
-              {selectedGroup === 'auto' && (
+              ) : (
                 <FormField
                   control={form.control}
-                  name='cross_group_retry'
+                  name='group'
                   render={({ field }) => (
-                    <FormItem className={sideDrawerSwitchItemClassName()}>
-                      <div className='flex flex-col gap-0.5'>
-                        <FormLabel className='text-sm'>
-                          {t('Cross-group retry')}
-                        </FormLabel>
-                        <FormDescription className='line-clamp-2 text-xs sm:line-clamp-none'>
-                          {t(
-                            'When enabled, if channels in the current group fail, it will try channels in the next group in order.'
-                          )}
-                          <RelatedPolicyLink section='routing' />
-                        </FormDescription>
-                      </div>
+                    <FormItem>
+                      <FormLabel>{t('Group')}</FormLabel>
                       <FormControl>
-                        <Switch
-                          checked={!!field.value}
-                          onCheckedChange={field.onChange}
+                        <ApiKeyGroupCombobox
+                          options={groupOptions}
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          placeholder={t('Select a group')}
                         />
                       </FormControl>
+                      <FormMessage />
                     </FormItem>
                   )}
                 />
