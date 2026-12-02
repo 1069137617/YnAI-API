@@ -52,6 +52,13 @@ This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI pro
 - A separate function is appropriate when it represents reusable behavior, a required interface/framework callback, an exported API, a test fixture, or complex business logic that deserves direct tests.
 - If a single-use helper is kept, its name must describe a durable domain concept rather than a mechanical step extracted only to shorten the caller.
 
+### Source File Headers (Mandatory)
+
+- Every newly created source file must start with the canonical AGPL-3.0 copyright header. The template lives in `web/scripts/add-copyright.mjs`; copy it verbatim (including the blank line after the header).
+- This applies to Go files and to frontend `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss` files, tests included.
+- Never remove, shorten, or modify an existing copyright header; project attribution is protected (see Project Governance).
+- Generated files and third-party code keep their own headers.
+
 ### Authentication Security (OWASP Mandatory)
 
 - Any implementation, modification, or review involving authentication-related flows MUST comply with the applicable requirements of the latest stable [OWASP Application Security Verification Standard (ASVS)](https://owasp.org/www-project-application-security-verification-standard/) and the relevant [OWASP Cheat Sheet Series](https://cheatsheetseries.owasp.org/). This applies to both backend and frontend changes, including registration, login/logout, password changes and recovery, email verification, MFA, WebAuthn/Passkeys, OAuth/OIDC, account linking/unlinking, sessions, JWTs, API credentials, and re-authentication for sensitive actions.
