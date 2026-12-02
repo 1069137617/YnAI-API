@@ -152,6 +152,7 @@ export type WAFRecord = {
   method: string
   path: string
   query: string
+  body: string
   rule_id: string
   rule_name: string
   category: string

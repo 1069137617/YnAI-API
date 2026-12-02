@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Eye } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { StaticDataTable } from '@/components/data-table'
@@ -44,7 +45,7 @@ export function WAFRecordsTable(props: WAFRecordsTableProps) {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
 
   return (
-    <StaticDataTable tableClassName='min-w-[1000px]'>
+    <StaticDataTable tableClassName='min-w-[1120px]'>
       <TableHeader>
         <TableRow className='bg-muted/40 hover:bg-muted/40'>
           <TableHead className='h-9 w-[170px] px-4 text-xs'>
@@ -57,8 +58,11 @@ export function WAFRecordsTable(props: WAFRecordsTableProps) {
           <TableHead className='h-9 w-[180px] text-xs'>{t('Rule')}</TableHead>
           <TableHead className='h-9 w-[110px] text-xs'>{t('Action')}</TableHead>
           <TableHead className='h-9 w-[80px] text-xs'>{t('Status')}</TableHead>
-          <TableHead className='h-9 min-w-[220px] pr-4 text-xs'>
+          <TableHead className='h-9 min-w-[220px] text-xs'>
             {t('Matched')}
+          </TableHead>
+          <TableHead className='h-9 w-[92px] pr-4 text-xs'>
+            {t('Details')}
           </TableHead>
         </TableRow>
       </TableHeader>
@@ -107,16 +111,21 @@ export function WAFRecordsTable(props: WAFRecordsTableProps) {
               <TableCell className='py-3 align-middle text-xs tabular-nums'>
                 {record.status || '-'}
               </TableCell>
-              <TableCell className='max-w-[260px] py-3 pr-4 align-middle'>
+              <TableCell className='max-w-[260px] py-3 align-middle'>
+                <div className='truncate text-xs' title={detailText}>
+                  {detailText}
+                </div>
+              </TableCell>
+              <TableCell className='py-3 pr-4 align-middle'>
                 <Button
                   type='button'
-                  variant='link'
+                  variant='outline'
                   size='sm'
-                  className='h-auto max-w-full justify-start truncate p-0 text-xs font-normal'
-                  title={detailText}
+                  className='h-7 gap-1 px-2 text-xs'
                   onClick={() => props.onOpenDetail(record)}
                 >
-                  {detailText}
+                  <Eye className='size-3.5' aria-hidden='true' />
+                  {t('Details')}
                 </Button>
               </TableCell>
             </TableRow>

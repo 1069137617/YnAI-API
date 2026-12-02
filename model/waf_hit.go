@@ -35,8 +35,8 @@ const (
 	wafHitMaxPerPage = 100
 )
 
-// WAFHit 是一次 WAF 命中的落库记录。请求体、Authorization、API Key 等敏感
-// 内容绝不进入这张表；query 在写入前由中间件打码。
+// WAFHit 是一次 WAF 命中的落库记录。Authorization、API Key 等凭据绝不进入
+// 这张表；query 与正文片段在写入前由中间件打码并截断。
 type WAFHit struct {
 	Id        int64  `json:"id" gorm:"primaryKey;autoIncrement"`
 	CreatedAt int64  `json:"created_at" gorm:"type:bigint;index"`
@@ -44,6 +44,7 @@ type WAFHit struct {
 	Method    string `json:"method" gorm:"type:varchar(16)"`
 	Path      string `json:"path" gorm:"type:varchar(512)"`
 	Query     string `json:"query" gorm:"type:text"`
+	Body      string `json:"body" gorm:"type:text"`
 	RuleId    string `json:"rule_id" gorm:"type:varchar(64);index"`
 	RuleName  string `json:"rule_name" gorm:"type:varchar(128)"`
 	Category  string `json:"category" gorm:"type:varchar(32)"`

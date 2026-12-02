@@ -96,6 +96,7 @@ const record: WAFRecord = {
   method: 'GET',
   path: '/api/foo',
   query: 'a=1',
+  body: '{"prompt":"union select"}',
   rule_id: 'sql_injection',
   rule_name: 'SQL Injection',
   category: 'sqli',
@@ -216,14 +217,30 @@ it('opens the request details of a matched record', async () => {
   })
   const client = renderPage()
 
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'union select' })
-  )
+  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
 
   const dialog = await screen.findByRole('dialog')
   expect(within(dialog).getByText('Request details')).toBeVisible()
   expect(within(dialog).getByText('sqlmap/1.7')).toBeVisible()
   expect(within(dialog).getByText('ai.example.com')).toBeVisible()
+  expect(within(dialog).getByText('{"prompt":"union select"}')).toBeVisible()
+  expect(within(dialog).getByText('sqli')).toBeVisible()
+  client.clear()
+})
+
+it('marks the body as not captured when the record has no captured body', async () => {
+  vi.mocked(listWafRecords).mockResolvedValue({
+    items: [{ ...record, id: 2, body: '' }],
+    total: 1,
+    page: 1,
+    page_size: 20,
+  })
+  const client = renderPage()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
+
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('Not captured')).toBeVisible()
   client.clear()
 })
 

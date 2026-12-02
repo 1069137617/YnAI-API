@@ -23,9 +23,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -61,19 +63,20 @@ func WAF() gin.HandlerFunc {
 		}
 		release, hit := runtime.Acquire(ip, time.Now())
 		if hit != nil {
-			handleWAFHit(c, hit, ip)
+			handleWAFHit(c, hit, ip, nil)
 			return
 		}
 		defer release()
 
 		if hit := runtime.EvaluateMeta(c.Request, ip); hit != nil {
-			handleWAFHit(c, hit, ip)
+			handleWAFHit(c, hit, ip, nil)
 			return
 		}
 		if runtime.ShouldInspectBody(c.Request) {
 			if head, ok := readWAFBodyHead(c.Request, runtime.BodyLimit()); ok {
 				if hit := runtime.EvaluateBody(c.Request, ip, head); hit != nil {
-					handleWAFHit(c, hit, ip)
+					// 只有正文检测这条路径才拿得到已读片段，随记录一起落库供事后核对。
+					handleWAFHit(c, hit, ip, head)
 					return
 				}
 			}
@@ -104,8 +107,8 @@ type wafBodyReader struct {
 }
 
 // handleWAFHit 记录命中并按处置动作决定拦截还是放行。
-func handleWAFHit(c *gin.Context, hit *waf.Hit, ip string) {
-	recordWAFHit(c, hit, ip)
+func handleWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte) {
+	recordWAFHit(c, hit, ip, bodyHead)
 	if hit.Action == waf.ActionMonitor {
 		c.Next()
 		return
@@ -130,7 +133,7 @@ func handleWAFHit(c *gin.Context, hit *waf.Hit, ip string) {
 	c.Abort()
 }
 
-func recordWAFHit(c *gin.Context, hit *waf.Hit, ip string) {
+func recordWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte) {
 	request := c.Request
 	model.EnqueueWAFHit(model.WAFHit{
 		CreatedAt: time.Now().Unix(),
@@ -138,6 +141,7 @@ func recordWAFHit(c *gin.Context, hit *waf.Hit, ip string) {
 		Method:    request.Method,
 		Path:      truncateWAFText(request.URL.Path, 512),
 		Query:     sanitizeWAFQuery(request.URL.RawQuery),
+		Body:      sanitizeWAFBody(bodyHead, request.Header.Get("Content-Type")),
 		RuleId:    hit.RuleID,
 		RuleName:  truncateWAFText(hit.RuleName, 128),
 		Category:  hit.Category,
@@ -191,4 +195,36 @@ func wantsWAFJSON(request *http.Request) bool {
 		}
 	}
 	return strings.Contains(request.Header.Get("Accept"), "application/json")
+}
+
+// wafBodyRecordLimit 是请求体入库上限。请求体只用于事后核对命中原因、不做回放，
+// 保留头部即可，避免攻击流量把记录表写大。
+const wafBodyRecordLimit = 2048
+
+// wafSensitiveBodyPattern 匹配 JSON 正文里的敏感字段值，入库前统一打码。
+var wafSensitiveBodyPattern = regexp.MustCompile(`(?i)"(key|api_key|apikey|token|access_token|refresh_token|password|passwd|secret|client_secret|signature|sig|auth|authorization)"\s*:\s*"(?:[^"\\]|\\.)*"`)
+
+// sanitizeWAFBody 把已读的正文头部转成可入库片段：先打码、再截断，并保证结果
+// 是合法 UTF-8——二进制正文或半截多字节字符会让 MySQL 的 utf8mb4 写入失败，
+// 进而连带丢掉整批命中记录。
+func sanitizeWAFBody(head []byte, contentType string) string {
+	if len(head) == 0 {
+		return ""
+	}
+	text := strings.ToValidUTF8(string(head), "")
+	lowerType := strings.ToLower(contentType)
+	if strings.Contains(lowerType, "application/x-www-form-urlencoded") {
+		// 表单正文与查询串同构，复用同一套打码规则。
+		text = sanitizeWAFQuery(text)
+	} else if strings.Contains(lowerType, "json") {
+		text = wafSensitiveBodyPattern.ReplaceAllString(text, `"${1}":"***"`)
+	}
+	if len(text) <= wafBodyRecordLimit {
+		return text
+	}
+	cut := wafBodyRecordLimit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
 }
