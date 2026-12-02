@@ -1,0 +1,194 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+package middleware
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/waf"
+	"github.com/gin-gonic/gin"
+)
+
+// wafRuntimeProvider 是测试替换点；生产环境始终返回按配置重建的运行时。
+var wafRuntimeProvider = waf.Current
+
+// WAF 是引擎级兜底中间件：它在路由注册前挂载，因此同时覆盖 /api 控制面、
+// /v1 中继和前端页面。总开关关闭时只做一次原子读取便放行。
+func WAF() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		runtime := wafRuntimeProvider()
+		if runtime == nil || !runtime.Enabled() {
+			c.Next()
+			return
+		}
+		// CORS 预检不检测，避免打断浏览器的正常跨域流程。
+		if c.Request.Method == http.MethodOptions {
+			c.Next()
+			return
+		}
+		ip := waf.ResolveClientIP(c.Request.RemoteAddr, c.Request.Header.Get("X-Real-IP"), c.ClientIP())
+		if runtime.IPWhitelisted(ip) {
+			c.Next()
+			return
+		}
+		if runtime.PathExcluded(c.Request.URL.Path) {
+			c.Next()
+			return
+		}
+		release, hit := runtime.Acquire(ip, time.Now())
+		if hit != nil {
+			handleWAFHit(c, hit, ip)
+			return
+		}
+		defer release()
+
+		if hit := runtime.EvaluateMeta(c.Request, ip); hit != nil {
+			handleWAFHit(c, hit, ip)
+			return
+		}
+		if runtime.ShouldInspectBody(c.Request) {
+			if head, ok := readWAFBodyHead(c.Request, runtime.BodyLimit()); ok {
+				if hit := runtime.EvaluateBody(c.Request, ip, head); hit != nil {
+					handleWAFHit(c, hit, ip)
+					return
+				}
+			}
+		}
+		c.Next()
+	}
+}
+
+// readWAFBodyHead 只读取正文头部用于检测，然后用 MultiReader 把已读部分
+// 接回原正文，保证后续处理器拿到完整内容，也不整包缓冲大请求。
+func readWAFBodyHead(req *http.Request, limit int) ([]byte, bool) {
+	if limit <= 0 || req.Body == nil || req.Body == http.NoBody {
+		return nil, false
+	}
+	original := req.Body
+	head, err := io.ReadAll(io.LimitReader(original, int64(limit)))
+	req.Body = wafBodyReader{Reader: io.MultiReader(bytes.NewReader(head), original), Closer: original}
+	if err != nil || len(head) == 0 {
+		return nil, false
+	}
+	return head, true
+}
+
+// wafBodyReader 把已读取的头部和剩余正文拼回去，并保留原始 Close 语义。
+type wafBodyReader struct {
+	io.Reader
+	io.Closer
+}
+
+// handleWAFHit 记录命中并按处置动作决定拦截还是放行。
+func handleWAFHit(c *gin.Context, hit *waf.Hit, ip string) {
+	recordWAFHit(c, hit, ip)
+	if hit.Action == waf.ActionMonitor {
+		c.Next()
+		return
+	}
+	c.Header("X-WAF-Rule", hit.RuleID)
+	if hit.RetryAfter > 0 {
+		c.Header("Retry-After", strconv.Itoa(hit.RetryAfter))
+	}
+	if wantsWAFJSON(c.Request) {
+		c.AbortWithStatusJSON(hit.Status, gin.H{
+			"success": false,
+			"message": "Request blocked by WAF",
+			"error": gin.H{
+				"message": "Request blocked by WAF",
+				"type":    "waf_blocked",
+				"code":    "waf_" + hit.RuleID,
+			},
+		})
+		return
+	}
+	c.String(hit.Status, "Request blocked by WAF\n")
+	c.Abort()
+}
+
+func recordWAFHit(c *gin.Context, hit *waf.Hit, ip string) {
+	request := c.Request
+	model.EnqueueWAFHit(model.WAFHit{
+		CreatedAt: time.Now().Unix(),
+		Ip:        ip,
+		Method:    request.Method,
+		Path:      truncateWAFText(request.URL.Path, 512),
+		Query:     sanitizeWAFQuery(request.URL.RawQuery),
+		RuleId:    hit.RuleID,
+		RuleName:  truncateWAFText(hit.RuleName, 128),
+		Category:  hit.Category,
+		Action:    hit.Action,
+		Severity:  hit.Severity,
+		Status:    hit.Status,
+		UserAgent: truncateWAFText(request.UserAgent(), 512),
+		RequestId: c.GetString(common.RequestIdKey),
+		Matched:   truncateWAFText(hit.Matched, 255),
+		Host:      truncateWAFText(request.Host, 255),
+	})
+}
+
+// 命中记录里出现的敏感查询参数一律打码，绝不落明文凭据。
+var wafSensitiveQueryKeys = map[string]bool{
+	"key": true, "api_key": true, "apikey": true, "token": true,
+	"access_token": true, "refresh_token": true, "password": true, "passwd": true,
+	"secret": true, "client_secret": true, "signature": true, "sig": true, "auth": true,
+}
+
+func sanitizeWAFQuery(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return truncateWAFText(raw, 1024)
+	}
+	for key := range values {
+		if wafSensitiveQueryKeys[strings.ToLower(key)] {
+			values[key] = []string{"***"}
+		}
+	}
+	return truncateWAFText(values.Encode(), 1024)
+}
+
+func truncateWAFText(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	return value[:limit]
+}
+
+// wantsWAFJSON 决定拦截响应用 JSON 还是纯文本：API/中继给 JSON，浏览器页面
+// 给一段可读文本。
+func wantsWAFJSON(request *http.Request) bool {
+	path := request.URL.Path
+	for _, prefix := range []string{"/api/", "/v1", "/mj/", "/pg/", "/v1beta/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return strings.Contains(request.Header.Get("Accept"), "application/json")
+}

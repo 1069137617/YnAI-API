@@ -1,0 +1,279 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { Toaster } from 'sonner'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+import { WAF } from '..'
+import {
+  clearWafRecords,
+  getWafOverview,
+  getWafStats,
+  listWafRecords,
+  updateWafSettings,
+} from '../api'
+import type { WAFOverview, WAFRecord } from '../types'
+
+vi.mock('@/features/waf/api', () => ({
+  getWafOverview: vi.fn(),
+  updateWafSettings: vi.fn(),
+  listWafRecords: vi.fn(),
+  getWafStats: vi.fn(),
+  clearWafRecords: vi.fn(),
+  WAF_OVERVIEW_QUERY_KEY: ['waf', 'overview'],
+  WAF_STATS_QUERY_KEY: ['waf', 'stats'],
+  WAF_RECORDS_QUERY_KEY: ['waf', 'records'],
+}))
+
+const overview: WAFOverview = {
+  enabled: false,
+  mode: 'monitor',
+  client_ip: '203.0.113.7',
+  rules: {
+    sql_injection: true,
+    xss: true,
+    path_traversal: true,
+    command_injection: true,
+    scanner_ua: true,
+    probe_path: true,
+    rate_limit: true,
+    concurrency_limit: false,
+    ip_blacklist: true,
+  },
+  ip_blacklist: ['10.0.0.0/8'],
+  ip_whitelist: [],
+  exclude_paths: ['/api/waf/'],
+  body_exclude_paths: ['/v1/'],
+  inspect_body: true,
+  body_limit_kb: 64,
+  rate_limit: { enabled: true, count: 600, window_seconds: 60 },
+  concurrency_limit: { enabled: false, count: 16 },
+  custom_rules: [
+    {
+      id: 'cr_1',
+      name: 'Block SDK',
+      enabled: true,
+      action: 'block',
+      match: 'all',
+      methods: ['POST'],
+      conditions: [{ field: 'path', operator: 'prefix', value: '/v1/chat' }],
+    },
+  ],
+  retention_days: 7,
+  max_records: 50_000,
+  stats: {
+    window_hours: 24,
+    blocked: 3,
+    monitored: 2,
+    total: 5,
+    by_rule: [{ rule_id: 'probe_path', blocked: 3, monitored: 2 }],
+  },
+  storage: { records_total: 5, oldest_created_at: 1_764_000_000 },
+}
+
+const record: WAFRecord = {
+  id: 1,
+  created_at: 1_764_000_000,
+  ip: '1.2.3.4',
+  method: 'GET',
+  path: '/api/foo',
+  query: 'a=1',
+  rule_id: 'sql_injection',
+  rule_name: 'SQL Injection',
+  category: 'sqli',
+  action: 'block',
+  severity: 'high',
+  status: 403,
+  user_agent: 'sqlmap/1.7',
+  request_id: 'req-1',
+  matched: 'union select',
+  host: 'ai.example.com',
+}
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <WAF />
+      <Toaster />
+    </QueryClientProvider>
+  )
+  return client
+}
+
+beforeEach(() => {
+  vi.mocked(getWafOverview).mockResolvedValue(overview)
+  vi.mocked(getWafStats).mockResolvedValue(overview.stats)
+  vi.mocked(listWafRecords).mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    page_size: 20,
+  })
+  vi.mocked(updateWafSettings).mockResolvedValue({
+    ...overview,
+    enabled: true,
+  })
+  vi.mocked(clearWafRecords).mockResolvedValue(0)
+})
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
+
+it('saves the complete configuration when the master switch is turned on', async () => {
+  const client = renderPage()
+  const toggle = await screen.findByRole('switch', {
+    name: 'Enable WAF Protection',
+  })
+  expect(toggle).not.toBeChecked()
+  expect(screen.getByText('203.0.113.7')).toBeVisible()
+
+  await userEvent.click(toggle)
+
+  await waitFor(() => expect(updateWafSettings).toHaveBeenCalledTimes(1))
+  expect(vi.mocked(updateWafSettings).mock.calls[0][0]).toEqual({
+    enabled: true,
+    mode: 'monitor',
+    rules: overview.rules,
+    ip_blacklist: ['10.0.0.0/8'],
+    ip_whitelist: [],
+    exclude_paths: ['/api/waf/'],
+    body_exclude_paths: ['/v1/'],
+    inspect_body: true,
+    body_limit_kb: 64,
+    rate_limit: { enabled: true, count: 600, window_seconds: 60 },
+    concurrency_limit: { enabled: false, count: 16 },
+    custom_rules: overview.custom_rules,
+    retention_days: 7,
+    max_records: 50_000,
+  })
+  await waitFor(() =>
+    expect(
+      screen.getByRole('switch', { name: 'Enable WAF Protection' })
+    ).toBeChecked()
+  )
+  client.clear()
+})
+
+it('rolls the master switch back and reports the failure when saving fails', async () => {
+  vi.mocked(updateWafSettings).mockRejectedValue(
+    new Error('WAF backend unavailable')
+  )
+  const client = renderPage()
+  const toggle = await screen.findByRole('switch', {
+    name: 'Enable WAF Protection',
+  })
+
+  await userEvent.click(toggle)
+
+  await waitFor(() =>
+    expect(screen.getByText('WAF backend unavailable')).toBeVisible()
+  )
+  expect(
+    screen.getByRole('switch', { name: 'Enable WAF Protection' })
+  ).not.toBeChecked()
+  client.clear()
+})
+
+it('shows the empty record state and disables clearing', async () => {
+  const client = renderPage()
+
+  expect(await screen.findByText('No WAF records yet.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Clear records' })).toBeDisabled()
+  client.clear()
+})
+
+it('opens the request details of a matched record', async () => {
+  vi.mocked(listWafRecords).mockResolvedValue({
+    items: [record],
+    total: 1,
+    page: 1,
+    page_size: 20,
+  })
+  const client = renderPage()
+
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'union select' })
+  )
+
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('Request details')).toBeVisible()
+  expect(within(dialog).getByText('sqlmap/1.7')).toBeVisible()
+  expect(within(dialog).getByText('ai.example.com')).toBeVisible()
+  client.clear()
+})
+
+it('clears every record after the confirmation', async () => {
+  vi.mocked(listWafRecords).mockResolvedValue({
+    items: [record],
+    total: 1,
+    page: 1,
+    page_size: 20,
+  })
+  vi.mocked(clearWafRecords).mockResolvedValue(1)
+  const client = renderPage()
+
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Clear records' })
+  )
+  const dialog = screen.getByRole('alertdialog')
+  expect(clearWafRecords).not.toHaveBeenCalled()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+  await waitFor(() => expect(clearWafRecords).toHaveBeenCalledTimes(1))
+  expect(await screen.findByText('Deleted 1 WAF records.')).toBeVisible()
+  await waitFor(() =>
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  )
+  client.clear()
+})
+
+it('shows the records error state and retries the query', async () => {
+  vi.mocked(listWafRecords).mockRejectedValueOnce(new Error('records down'))
+  const client = renderPage()
+
+  expect(
+    await screen.findByText('WAF records could not be loaded.')
+  ).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(listWafRecords).toHaveBeenCalledTimes(2))
+  expect(await screen.findByText('No WAF records yet.')).toBeVisible()
+  client.clear()
+})
+
+it('keeps a retry action when the overview fails to load', async () => {
+  vi.mocked(getWafOverview).mockRejectedValue(new Error('overview down'))
+  const client = renderPage()
+
+  expect(
+    await screen.findByText('WAF settings could not be loaded.')
+  ).toBeVisible()
+  expect(screen.getByText('overview down')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(getWafOverview).toHaveBeenCalledTimes(2))
+  client.clear()
+})

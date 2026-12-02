@@ -65,6 +65,8 @@ func main() {
 		common.FatalLog(common.LogText("failed to initialize resources: %s", err.Error()))
 		return
 	}
+	// WAF 命中记录异步批量落库；必须在数据库初始化之后启动。
+	model.StartWAFHitWriter()
 
 	common.SysLog(common.LogText("New API %s started", common.Version))
 	if os.Getenv("GIN_MODE") != "debug" {
@@ -172,8 +174,8 @@ func main() {
 	// Report this process as a system instance so the System Info page can show
 	// all currently alive nodes in multi-instance deployments.
 	service.StartSystemInstanceReporter()
-	// Push instance heartbeats to the console: local subscribers are woken by this
-	// process's own report, and other nodes' reports arrive over Redis.
+	// 把实例心跳推送到控制台：本进程自身的上报会唤醒本地订阅者，
+	// 其他节点的上报则通过 Redis 送达。
 	service.StartSystemInstanceStreamSubscriber(context.Background())
 
 	// Wire task polling adaptor factory (breaks service -> relay import cycle).
@@ -229,6 +231,9 @@ func main() {
 	server.Use(middleware.Version())
 	server.Use(middleware.I18n())
 	middleware.SetUpLogger(server)
+	// WAF 挂在路由注册之前，才能覆盖 /api、/v1 和前端页面；放在访问日志之后，
+	// 被拦截的请求也会留下一条访问日志，便于与拦截记录按 request id 对照。
+	server.Use(middleware.WAF())
 	InjectUmamiAnalytics()
 	InjectGoogleAnalytics()
 

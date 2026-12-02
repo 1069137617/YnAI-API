@@ -234,6 +234,17 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.GET("/waffo-pancake/subscription-product-options", controller.ListWaffoPancakeSubscriptionProductOptions)
 		}
 
+		// 内置 WAF（仅 Root）：总开关、规则、自定义规则与拦截记录。
+		wafRoute := apiRouter.Group("/waf")
+		wafRoute.Use(middleware.RootAuth(), middleware.DisableCache())
+		{
+			wafRoute.GET("/overview", controller.GetWAFOverview)
+			wafRoute.PUT("/settings", controller.UpdateWAFSettings)
+			wafRoute.GET("/records", controller.ListWAFRecords)
+			wafRoute.DELETE("/records", controller.ClearWAFRecords)
+			wafRoute.GET("/stats", controller.GetWAFStats)
+		}
+
 		// Custom OAuth provider management (root only)
 		customOAuthRoute := apiRouter.Group("/custom-oauth-provider")
 		customOAuthRoute.Use(middleware.RootAuth())
