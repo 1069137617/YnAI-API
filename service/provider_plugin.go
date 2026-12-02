@@ -68,8 +68,8 @@ func PluginFetcher(plugin *jsplugin.LoadedPlugin, baseURL, proxy string, setting
 			return jsplugin.FetchResponse{}, err
 		}
 		if !jsplugin.HostIsBaseHost(request.URL, baseURL) {
-			// allowedHosts is plugin-authored: a host it names may receive the
-			// request, but never the channel's credential headers.
+			// allowedHosts 由插件编写：其中声明的主机可以接收请求，
+			// 但永远拿不到渠道的凭据请求头。
 			request.Headers = jsplugin.ScrubCredentialHeaders(request.Headers)
 		}
 		return sendPluginFetch(ctx, plugin, newPluginFetchClient(client, baseURL), request)

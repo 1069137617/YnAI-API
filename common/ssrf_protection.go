@@ -94,10 +94,10 @@ var privateIPv6Nets = func() []net.IPNet {
 	return nets
 }()
 
-// IsPrivateOrSpecialIP reports whether ip is private, loopback, link-local,
-// unspecified, CGNAT or otherwise not a public unicast address. It is the
-// exported counterpart of isPrivateIP for callers outside this package, such
-// as the plugin fetch guard and channel base URL checks.
+// IsPrivateOrSpecialIP 判断 ip 是否为私有、回环、链路本地、未指定、
+// CGNAT 或其他非公网单播地址。它是 isPrivateIP 对外导出的版本，
+// 供本包之外的调用方使用，
+// 例如插件出网校验和渠道 base URL 检查。
 func IsPrivateOrSpecialIP(ip net.IP) bool {
 	return isPrivateIP(ip)
 }

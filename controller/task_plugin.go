@@ -897,9 +897,9 @@ func UpdateTaskPluginMarketplaceSources(c *gin.Context) {
 			common.ApiErrorMsg(c, "marketplace source index_url must be an absolute https URL")
 			return
 		}
-		// A marketplace source feeds JavaScript into this process on the next
-		// sync: plaintext HTTP would let anyone on the path choose that code.
-		// http stays available for a loopback source only.
+		// 市场源会在下次同步时把 JavaScript 注入本进程：
+		// 明文 HTTP 会让链路上任何人都能替换这段代码。
+		// 只有回环地址的市场源才允许使用 http。
 		if !strings.EqualFold(parsed.Scheme, "https") &&
 			!(strings.EqualFold(parsed.Scheme, "http") && isLoopbackHostName(parsed.Hostname())) {
 			common.ApiErrorMsg(c, "marketplace source index_url must be an absolute https URL")
@@ -1233,7 +1233,7 @@ func SyncTaskPlugins() {
 	}
 }
 
-// isLoopbackHostName reports whether host is a loopback address or "localhost".
+// isLoopbackHostName 判断 host 是否为回环地址或 "localhost"。
 func isLoopbackHostName(host string) bool {
 	h := strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]")
 	if h == "localhost" {

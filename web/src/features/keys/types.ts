@@ -115,7 +115,7 @@ export type ApiKeysDialogType =
   | 'cc-switch'
 
 /**
- * Standard keys bind a single group. Aggregate keys bind an ordered list of
- * groups and may use every model enabled in them.
+ * 标准密钥只绑定单个分组；聚合密钥绑定一个有序分组列表，
+ * 可使用其中启用的一切模型。
  */
 export type ApiKeyCreateMode = 'normal' | 'aggregate'

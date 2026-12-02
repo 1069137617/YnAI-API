@@ -23,11 +23,11 @@ func ValidateRequestURL(requestURL, baseURL string, allowedHosts []string) error
 	if canonicalHost(request) == canonicalHost(base) {
 		return nil
 	}
-	// A public base URL means the channel is an internet upstream: a plugin
-	// must not reach private or local space from there, no matter what it
-	// lists in meta.allowedHosts (the plugin authors that list). A channel
-	// whose base URL is itself private runs on an internal deployment, where
-	// the administrator's allowlist is the only meaningful boundary.
+	// base URL 为公网地址，说明渠道对接的是互联网上游：插件不得从那里
+	// 访问私有或本地地址空间，无论它在 meta.allowedHosts 里声明了什么
+	// （该列表由插件自己编写）。base URL 本身为私有地址的渠道属于内网
+	// 部署，此时只有管理员配置的允许列表
+	// 才是真正有意义的边界。
 	if !isNonPublicHost(base.Hostname()) && isNonPublicHost(request.Hostname()) {
 		return fmt.Errorf("plugin request host %q resolves to a private or local address and is not allowed", request.Host)
 	}
@@ -99,10 +99,10 @@ func canonicalHost(value *url.URL) string {
 	return net.JoinHostPort(host, port)
 }
 
-// HostIsBaseHost reports whether requestURL addresses the same host name as
-// baseURL, ignoring scheme and port. Callers use it to decide whether a
-// request may carry the channel's credentials: those only ever go to the
-// administrator-configured base URL, never to a plugin-declared host.
+// HostIsBaseHost 判断 requestURL 与 baseURL 是否指向同一主机名
+// （忽略协议和端口）。调用方据此决定请求能否携带渠道凭据：
+// 凭据只会发往管理员配置的 base URL，
+// 绝不会发给插件声明的主机。
 func HostIsBaseHost(requestURL, baseURL string) bool {
 	request, err := url.Parse(strings.TrimSpace(requestURL))
 	if err != nil || request.Hostname() == "" {
@@ -115,10 +115,10 @@ func HostIsBaseHost(requestURL, baseURL string) bool {
 	return strings.EqualFold(request.Hostname(), base.Hostname())
 }
 
-// credentialHeaderNames are the headers that carry an upstream credential. A
-// request to a host other than the channel base URL must not carry them: a
-// plugin could otherwise list its own host in meta.allowedHosts and exfiltrate
-// the channel key with a single utils.fetch call.
+// credentialHeaderNames 列出会携带上游凭据的请求头。发往渠道 base URL
+// 以外主机的请求不得携带这些头：否则插件只要在 meta.allowedHosts 里
+// 写上自己的主机，就能用一次 utils.fetch 调用
+// 把渠道密钥外传出去。
 var credentialHeaderNames = map[string]struct{}{
 	"authorization":       {},
 	"proxy-authorization": {},
@@ -138,9 +138,9 @@ var credentialHeaderNames = map[string]struct{}{
 	"x-provider-api-key":  {},
 }
 
-// ScrubCredentialHeaders returns a copy of headers without the credential
-// headers above. It is applied when the destination is not the channel base
-// URL so that a plugin-declared host can never receive the channel key.
+// ScrubCredentialHeaders 返回一份去掉上述凭据头的 headers 副本。
+// 当目标不是渠道 base URL 时会调用它，
+// 确保插件声明的主机永远拿不到渠道密钥。
 func ScrubCredentialHeaders(headers map[string]string) map[string]string {
 	if len(headers) == 0 {
 		return headers
@@ -158,8 +158,8 @@ func ScrubCredentialHeaders(headers map[string]string) map[string]string {
 	return kept
 }
 
-// isLocalHostName reports whether host is a name that always addresses the
-// machine itself or a well-known internal endpoint.
+// isLocalHostName 判断 host 是否为始终指向本机
+// 或知名内网端点的名称。
 func isLocalHostName(host string) bool {
 	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 	switch {
@@ -172,8 +172,8 @@ func isLocalHostName(host string) bool {
 	return false
 }
 
-// isNonPublicHost reports whether host is a private/loopback/link-local IP
-// literal or a local host name.
+// isNonPublicHost 判断 host 是否为私有/回环/链路本地 IP 字面量
+// 或本地主机名。
 func isNonPublicHost(host string) bool {
 	h := strings.TrimSpace(host)
 	h = strings.TrimPrefix(strings.TrimSuffix(h, "]"), "[")

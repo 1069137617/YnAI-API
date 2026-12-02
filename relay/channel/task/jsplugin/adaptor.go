@@ -287,9 +287,9 @@ func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info
 	if a.multipartContentType != "" {
 		req.Header.Set("Content-Type", a.multipartContentType)
 	}
-	// The channel key only ever goes to the channel's own base host: a plugin
-	// can list its own host in meta.allowedHosts, but that must not be enough
-	// to receive the credential.
+	// 渠道密钥只会发往渠道自己的 base 主机：插件可以在
+	// meta.allowedHosts 中声明自己的主机，
+	// 但仅凭这一点不足以获得凭据。
 	if info == nil || pluginruntime.HostIsBaseHost(req.URL.String(), info.ChannelBaseUrl) {
 		applyTaskCredential(a.credential, &url.URL{}, req.Header)
 	}

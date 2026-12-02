@@ -131,11 +131,11 @@ func ServeFrontendFiles(frontendFS static.ServeFileSystem) gin.HandlerFunc {
 	}
 }
 
-// ServeFrontendIndexPage serves the dashboard shell for client-side routes. The
-// page is a single build artifact: identical for the whole process lifetime and
-// different after every deploy. no-cache makes browsers revalidate on every
-// navigation, and the content-derived weak ETag turns those revalidations into
-// an empty 304 instead of re-sending the document.
+// ServeFrontendIndexPage 为客户端路由提供控制台外壳页。该页面是一份
+// 构建产物：进程生命周期内内容不变，每次部署后才会变化。
+// no-cache 让浏览器在每次导航时都重新校验，
+// 由内容派生的弱 ETag 则让这些校验返回空的 304，
+// 而不必重新下发整个文档。
 func ServeFrontendIndexPage(c *gin.Context, indexPage []byte, etag string) {
 	header := c.Writer.Header()
 	header.Set("Cache-Control", "no-cache")
@@ -147,9 +147,9 @@ func ServeFrontendIndexPage(c *gin.Context, indexPage []byte, etag string) {
 	header.Set("X-Accel-Expires", "0")
 	if (c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) &&
 		common.ETagMatches(c.GetHeader("If-None-Match"), etag) {
-		// A 304 carries no body. The gzip middleware still announces
-		// Content-Encoding for the representation, which is what RFC 9110
-		// asks of a 304, so the headers stay as they are.
+		// 304 响应没有响应体。gzip 中间件仍会为所表示的实体声明
+		// Content-Encoding，这正是 RFC 9110 对 304 的要求，
+		// 因此这些响应头保持原样。
 		c.Status(http.StatusNotModified)
 		return
 	}

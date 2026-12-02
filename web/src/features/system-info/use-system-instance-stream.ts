@@ -33,10 +33,10 @@ export type SystemInstanceStreamStatus =
   | 'reconnecting'
   | 'polling'
 
-/** Shown by the panel while it falls back to REST polling. */
+/** 面板回退到 REST 轮询期间展示的轮询间隔。 */
 export const INSTANCE_POLL_INTERVAL_MS = 30_000
 
-/** The query the panel reads; the stream writes snapshots into it. */
+/** 面板读取的查询键；实例流会把快照写入其中。 */
 export const SYSTEM_INSTANCE_QUERY_KEY = ['system-info', 'instances']
 
 // 连续失败到这个次数后启用轮询兜底，同时继续按退避重试 WebSocket。

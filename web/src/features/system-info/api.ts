@@ -68,7 +68,7 @@ export async function deleteSystemTaskHistory(
 }
 
 // ============================================================================
-// Live logs
+// 实时日志
 // ============================================================================
 
 // 后端 middleware.DashboardWebSocketTokenProtocolPrefix 必须保持一致。

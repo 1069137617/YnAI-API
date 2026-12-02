@@ -1002,7 +1002,7 @@ func TestValidateV1MetaRejectsPrivateAllowedHostsOnPublicBase(t *testing.T) {
 		BaseURL: "https://api.example.com", AllowedHosts: []string{"169.254.169.254"}}
 	require.ErrorContains(t, ValidateV1Meta(publicBase), "private or local")
 
-	// An internal deployment keeps the administrator's allowlist as its boundary.
+	// 内网部署仍以管理员的允许列表为边界。
 	internal := publicBase
 	internal.Key = "hosts-internal"
 	internal.BaseURL = "http://192.168.1.10:8000"

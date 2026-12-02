@@ -58,7 +58,7 @@ export type SystemInstanceInfo = {
       used_percent?: number
       [key: string]: unknown
     }
-    /** Upstream is what this node sends (Tx), downstream what it receives (Rx). */
+    /** upstream 是本节点发送的流量（Tx），downstream 是接收的流量（Rx）。 */
     network?: {
       upstream_bytes_per_second?: number
       downstream_bytes_per_second?: number
@@ -169,7 +169,7 @@ export type SystemLogRecentResponse = {
   }
 }
 
-/** Pushed over WebSocket on every heartbeat; the array is the full snapshot. */
+/** 每次心跳都会通过 WebSocket 推送；数组即完整快照。 */
 export type SystemInstanceStreamMessage = {
   type: 'snapshot'
   instances?: SystemInstance[]

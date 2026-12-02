@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A param override failure is a request error when the request's own value
-// broke a valid condition, and a channel error when the rule itself is
-// invalid and would fail every request on the channel.
+// 参数覆盖失败时：若请求自身的值使原本有效的条件不再成立，算请求错误；
+// 若规则本身无效、会让该渠道的所有请求都失败，
+// 则算渠道错误。
 func TestParamOverrideFailureClassification(t *testing.T) {
 	condition := func(mode string, value any) map[string]any {
 		return map[string]any{"operations": []any{map[string]any{

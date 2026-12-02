@@ -1594,14 +1594,14 @@ func TestPluginFetchGuardBlocksPrivateTargets(t *testing.T) {
 	}))
 	defer server.Close()
 
-	// A public channel base URL must not reach loopback, whatever a plugin
-	// declares in meta.allowedHosts.
+	// 渠道 base URL 为公网时不得访问回环地址，
+	// 无论插件在 meta.allowedHosts 里声明了什么。
 	publicClient := newPluginFetchClient(http.DefaultClient, "https://api.example.com")
 	_, err := publicClient.Get(server.URL)
 	require.ErrorContains(t, err, "private or local")
 
-	// A channel whose base URL is itself internal runs on an internal
-	// deployment: the operator's allowlist is the boundary there.
+	// base URL 本身指向内网的渠道属于内网部署：
+	// 此时以运维配置的允许列表为边界。
 	internalClient := newPluginFetchClient(http.DefaultClient, server.URL)
 	resp, err := internalClient.Get(server.URL)
 	require.NoError(t, err)

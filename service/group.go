@@ -71,10 +71,9 @@ func GetUserAutoGroup(userGroup string) []string {
 	return autoGroups
 }
 
-// GetUserSelectableGroups returns every group the user may bind to a token, in a
-// stable order: the administrator's Auto list first (that order is the intended
-// preference), then the remaining usable groups sorted by name.
-// 返回用户可绑定到令牌的全部分组：先按系统「自动分组」列表的顺序，再按名称补齐其余可用分组。
+// GetUserSelectableGroups 返回用户可绑定到令牌的全部分组，顺序稳定：
+// 先按管理员配置的「自动分组」列表（该顺序即预期偏好），
+// 再按名称排序补齐其余可用分组。
 func GetUserSelectableGroups(userGroup string) []string {
 	usable := GetUserUsableGroups(userGroup)
 	seen := make(map[string]struct{}, len(usable))
@@ -128,9 +127,9 @@ func FilterUserTokenAutoGroups(userGroup string, groups []string) []string {
 	return filtered
 }
 
-// GetRequestAutoGroups resolves the ordered candidate groups for the current token.
-// The absence of the context value means the token inherits every group its user
-// may bind; a present (even empty) value is an explicit token snapshot.
+// GetRequestAutoGroups 解析当前令牌的有序候选分组。
+// 上下文里没有该值时，令牌继承用户可绑定的全部分组；
+// 有值（即使为空）则表示这是令牌的显式快照。
 func GetRequestAutoGroups(c *gin.Context, userGroup string) []string {
 	value, ok := common.GetContextKey(c, constant.ContextKeyTokenAutoGroups)
 	if !ok {

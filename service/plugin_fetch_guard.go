@@ -11,22 +11,22 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 )
 
-// pluginFetchGuard re-checks every plugin-driven outbound destination at
-// request time and refuses private, loopback, link-local or otherwise
-// non-public addresses unless the destination is the channel's own base URL
-// (which an administrator configured explicitly).
+// pluginFetchGuard 在请求时重新校验每个由插件驱动的出站目标，
+// 拒绝私有、回环、链路本地等非公网地址，
+// 除非目标就是渠道自己的 base URL
+// （由管理员显式配置）。
 //
-// It exists because meta.allowedHosts is authored by the plugin itself: URL
-// level checks can only compare host strings, so a plugin that declares
-// "169.254.169.254" or a name that resolves into 10.0.0.0/8 would otherwise
-// pass. The guard closes that gap, including the DNS answer, which the string
-// comparison cannot see.
+// 之所以需要这层校验，是因为 meta.allowedHosts 由插件自己编写：
+// URL 层校验只能比对主机字符串，插件只要声明 "169.254.169.254"，
+// 或声明一个解析到 10.0.0.0/8 的域名，就能蒙混过关。
+// 该校验补上了这一缺口，连字符串比较无法看到的
+// DNS 解析结果也一并检查。
 type pluginFetchGuard struct {
 	inner         http.RoundTripper
 	allowHostName string
-	// internalDeployment is set when the channel's base URL is itself a
-	// private or local address: the whole gateway talks to an internal
-	// network, so internal targets are not an escalation there.
+	// internalDeployment 在渠道 base URL 本身就是私有或本地地址时置位：
+	// 此时整个网关都在与内网通信，
+	// 访问内网目标并不构成越权。
 	internalDeployment bool
 }
 
@@ -61,8 +61,8 @@ func (g *pluginFetchGuard) deny(req *http.Request, host, ip string) error {
 	return fmt.Errorf("plugin fetch to %s (%s) is not allowed: private or local destinations are blocked", host, ip)
 }
 
-// newPluginFetchClient wraps base so that every request to a host other than
-// baseURL's host is refused when it resolves into private or local space.
+// newPluginFetchClient 包装 base：除 baseURL 的主机外，其他主机的请求
+// 一旦解析到私有或本地地址就会被拒绝。
 func newPluginFetchClient(base *http.Client, baseURL string) *http.Client {
 	if base == nil {
 		base = http.DefaultClient
@@ -84,8 +84,8 @@ func newPluginFetchClient(base *http.Client, baseURL string) *http.Client {
 	return &client
 }
 
-// isNonPublicHostName reports whether host is a local name or a literal
-// private address, matching the URL level check in pkg/jsplugin.
+// isNonPublicHostName 判断 host 是否为本地名称或字面量私有地址，
+// 与 pkg/jsplugin 中的 URL 层校验保持一致。
 func isNonPublicHostName(host string) bool {
 	h := strings.Trim(strings.ToLower(host), "[]")
 	switch {

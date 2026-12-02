@@ -227,7 +227,7 @@ export function Hero(props: HeroProps) {
           </div>
         </div>
 
-        {/* Right Column: Simulated request and streaming response */}
+        {/* 右栏：模拟请求与流式响应 */}
         <div
           className='landing-animate-fade-up flex w-full justify-center opacity-0 lg:col-span-6'
           style={{ animationDelay: '320ms' }}

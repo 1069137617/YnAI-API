@@ -38,10 +38,10 @@ type ChannelSettings struct {
 	// TLSInsecureSkipVerify accepts upstream certificates that fail
 	// verification, such as self-signed ones, for this channel only.
 	TLSInsecureSkipVerify bool `json:"tls_insecure_skip_verify,omitempty"`
-	// RequestGzip compresses the upstream request body and sends
-	// Content-Encoding: gzip. Opt-in per channel on purpose: OpenAI and most
-	// public APIs answer 400 to a compressed body, while self-hosted gateways
-	// (wb-proxy etc.) decode it and save the whole uplink on large contexts.
+	// RequestGzip 压缩上游请求体并发送 Content-Encoding: gzip。
+	// 特意做成按渠道开启：OpenAI 和多数公共 API 会对压缩请求体返回 400，
+	// 而自建网关（如 wb-proxy）能够解压，
+	// 在大上下文下可省下整段上行带宽。
 	RequestGzip bool `json:"request_gzip,omitempty"`
 	// ActiveTimeEnabled 打开后才按 ActiveTimeStart/ActiveTimeEnd 限定渠道的
 	// 每日生效时间段，格式 "HH:MM"，按服务器本地时间（生产 TZ=Asia/Shanghai）

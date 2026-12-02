@@ -1300,9 +1300,9 @@ func normalizeV1Meta(meta *Meta) error {
 		seenFold[folded] = struct{}{}
 		models[model] = struct{}{}
 	}
-	// A plugin serving a public upstream must not be able to declare its way
-	// into private or local space; an internal deployment (private base URL)
-	// keeps the administrator's allowlist as its boundary.
+	// 面向公网上游的插件不能靠声明把自己放进私有或本地地址空间；
+	// 内网部署（base URL 为私有地址）则以
+	// 管理员的允许列表作为边界。
 	publicBase := false
 	if meta.BaseURL != "" {
 		if parsedBase, parseErr := url.Parse(meta.BaseURL); parseErr == nil {

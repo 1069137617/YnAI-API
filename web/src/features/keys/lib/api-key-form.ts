@@ -167,7 +167,7 @@ export function transformFormDataToPayload(
       data.group === 'auto' && data.auto_groups_mode === 'custom'
         ? data.auto_groups
         : [],
-    // An aggregate key never switches groups after a failure.
+    // 聚合密钥在失败后不会切换分组。
     cross_group_retry: false,
   }
 }

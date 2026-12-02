@@ -27,11 +27,11 @@ import zhTW from '../locales/zh-TW.json'
 import zhCN from '../locales/zh.json'
 
 /**
- * i18n is initialized with `resources = { en, zhCN, ... }` and no explicit
- * namespace, so i18next resolves a key at `resources[lang].translation.<key>`.
- * A key that ends up at the JSON root (a sibling of `translation` instead of a
- * child) is unreachable and the UI silently renders the English key itself —
- * that is how the aggregate-key dialog shipped untranslated in v1.1.0-rc2-yn.
+ * i18n 初始化时传入 `resources = { en, zhCN, ... }` 且没有显式命名空间，
+ * 因此 i18next 会从 `resources[lang].translation.<key>` 解析键值。
+ * 落在 JSON 根层（与 `translation` 平级而非其子级）的键无法被访问，
+ * 界面会静默显示英文键名本身——v1.1.0-rc2-yn 中聚合密钥弹窗
+ * 就是这样漏翻的。
  */
 const localeFiles: Record<string, Record<string, unknown>> = {
   en,
