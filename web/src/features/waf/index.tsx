@@ -37,6 +37,7 @@ import {
 import { WAFAdvancedCard } from './components/waf-advanced-card'
 import { WAFCcCard } from './components/waf-cc-card'
 import { WAFCustomRulesCard } from './components/waf-custom-rules-card'
+import { WAFHumanCheckCard } from './components/waf-human-check-card'
 import { WAFRecordsCard } from './components/waf-records-card'
 import { WAFRulesCard } from './components/waf-rules-card'
 import { WAFStatusCard } from './components/waf-status-card'
@@ -161,6 +162,7 @@ export function WAF() {
           saving={saving}
           onApply={applyPatch}
         />
+        <WAFHumanCheckCard />
         <WAFRulesCard
           rules={draft.rules}
           saving={saving}

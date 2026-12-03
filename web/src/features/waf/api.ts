@@ -24,6 +24,10 @@ import {
 
 import type {
   WAFApiResponse,
+  WAFHumanCheckActions,
+  WAFHumanCheckOverview,
+  WAFHumanCheckSettings,
+  WAFHumanCheckStats,
   WAFOverview,
   WAFRecordList,
   WAFRecordQuery,
@@ -114,4 +118,76 @@ export async function clearWafRecords(): Promise<number> {
     await api.delete<WAFApiResponse<{ deleted: number }>>('/api/waf/records')
   const data = requireServerSuccess(response.data).data
   return data?.deleted ?? 0
+}
+
+/** 人机校验配置与统计查询键，保存成功后直接用返回值覆盖缓存。 */
+export const WAF_HUMAN_CHECK_QUERY_KEY = ['waf', 'human-check'] as const
+
+/** 人机校验接口的原始结构：字段可能缺失，读取时统一兜底。 */
+type WAFHumanCheckResponse = {
+  enabled?: boolean
+  mode?: string
+  difficulty?: number
+  challenge_ttl_seconds?: number
+  actions?: Partial<WAFHumanCheckActions>
+  stats?: Partial<WAFHumanCheckStats>
+}
+
+/** 把接口返回收敛成完整结构，避免老后端缺字段时页面崩溃。 */
+function normalizeHumanCheck(
+  response: WAFHumanCheckResponse
+): WAFHumanCheckOverview {
+  const stats = response.stats
+  return {
+    enabled: Boolean(response.enabled),
+    mode: response.mode === 'block' ? 'block' : 'monitor',
+    difficulty: response.difficulty ?? 3,
+    challenge_ttl_seconds: response.challenge_ttl_seconds ?? 120,
+    actions: {
+      login: Boolean(response.actions?.login),
+      register: Boolean(response.actions?.register),
+      send_email: Boolean(response.actions?.send_email),
+      reset_password: Boolean(response.actions?.reset_password),
+    },
+    stats: {
+      window_hours: stats?.window_hours ?? 24,
+      passed: stats?.passed ?? 0,
+      rejected: stats?.rejected ?? 0,
+      observed: stats?.observed ?? 0,
+      by_action: stats?.by_action ?? [],
+      by_reason: stats?.by_reason ?? [],
+      top_ips: stats?.top_ips ?? [],
+      started_at: stats?.started_at ?? 0,
+    },
+  }
+}
+
+/** 拉取人机校验配置与最近窗口的通过 / 拒绝统计。 */
+export async function getWafHumanCheck(): Promise<WAFHumanCheckOverview> {
+  const response = await api.get<WAFApiResponse<WAFHumanCheckResponse>>(
+    '/api/waf/human-check'
+  )
+  const data = requireServerSuccess(response.data).data
+  if (!data) {
+    throw createServerError(response.data, 'Human check could not be loaded.')
+  }
+  return normalizeHumanCheck(data)
+}
+
+/** 全量替换人机校验配置，返回保存后的配置与统计。 */
+export async function updateWafHumanCheck(
+  settings: WAFHumanCheckSettings
+): Promise<WAFHumanCheckOverview> {
+  const response = await api.put<WAFApiResponse<WAFHumanCheckResponse>>(
+    '/api/waf/human-check',
+    settings
+  )
+  const data = requireServerSuccess(response.data).data
+  if (!data) {
+    throw createServerError(
+      response.data,
+      'Human check settings could not be saved.'
+    )
+  }
+  return normalizeHumanCheck(data)
 }

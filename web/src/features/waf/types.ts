@@ -206,3 +206,59 @@ export type WAFApiResponse<T> = {
 export type WAFSaveOptions = {
   optimistic?: boolean
 }
+
+/** 人机校验的生效动作，与后端中间件的挂载点一一对应。 */
+export type WAFHumanCheckAction =
+  | 'login'
+  | 'register'
+  | 'send_email'
+  | 'reset_password'
+
+/** 人机校验各生效动作的开关集合。 */
+export type WAFHumanCheckActions = Record<WAFHumanCheckAction, boolean>
+
+/** 人机校验的可编辑配置，也就是 PUT /api/waf/human-check 的完整请求体。 */
+export type WAFHumanCheckSettings = {
+  enabled: boolean
+  mode: WAFMode
+  difficulty: number
+  challenge_ttl_seconds: number
+  actions: WAFHumanCheckActions
+}
+
+/** 按动作分组的通过 / 拒绝次数；action 为后端动作代码。 */
+export type WAFHumanCheckActionStats = {
+  action: string
+  passed: number
+  rejected: number
+}
+
+/** 按拒绝原因分组的次数；reason 为后端原因代码，前端按已知映射展示。 */
+export type WAFHumanCheckReasonStats = {
+  reason: string
+  count: number
+}
+
+/** 拒绝次数最多的客户端 IP。 */
+export type WAFHumanCheckTopIP = {
+  ip: string
+  passed: number
+  rejected: number
+}
+
+/** 最近窗口内的人机校验统计；observed 为 monitor 模式下判拒仍放行的次数。 */
+export type WAFHumanCheckStats = {
+  window_hours: number
+  passed: number
+  rejected: number
+  observed: number
+  by_action: WAFHumanCheckActionStats[]
+  by_reason: WAFHumanCheckReasonStats[]
+  top_ips: WAFHumanCheckTopIP[]
+  started_at: number
+}
+
+/** GET /api/waf/human-check 与 PUT 的返回数据：配置 + 统计。 */
+export type WAFHumanCheckOverview = WAFHumanCheckSettings & {
+  stats: WAFHumanCheckStats
+}

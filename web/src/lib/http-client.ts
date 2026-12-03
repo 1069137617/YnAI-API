@@ -27,6 +27,11 @@ import {
 } from '@/lib/auth-session'
 import { handleServerError } from '@/lib/handle-server-error'
 import {
+  HUMAN_CHECK_HEADER,
+  humanCheckAction,
+  solveHumanCheck,
+} from '@/lib/human-check'
+import {
   getServerErrorMessage,
   safeServerErrorMessage,
 } from '@/lib/server-error-message'
@@ -145,6 +150,13 @@ api.interceptors.response.use(
 )
 
 api.interceptors.request.use(async (config) => {
+  // 匿名入口先解一道人机校验，拿到一次性凭据再发请求。求解失败不阻断：
+  // 是否放行由服务端决定，monitor 模式下照常通过。
+  const humanCheckTarget = humanCheckAction(config.method, config.url)
+  if (humanCheckTarget && !config.headers.has(HUMAN_CHECK_HEADER)) {
+    const token = await solveHumanCheck(humanCheckTarget)
+    if (token) config.headers.set(HUMAN_CHECK_HEADER, token)
+  }
   if (config.singleUseAuthorization || config.headers.has('X-Security-Proof')) {
     // Refresh before spending a proof/flow, never by replaying its request.
     config.skipAuthRefresh = true

@@ -166,11 +166,13 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/option/waffo-pancake/subscription-product-options": accessTokenScopeRule("option:read"),
 
 	// router/api-router.go: /api/waf（内置 WAF，仅 Root）
-	"GET /api/waf/overview":   accessTokenScopeRule("option:read"),
-	"PUT /api/waf/settings":   accessTokenScopeRule("option:write"),
-	"GET /api/waf/records":    accessTokenScopeRule("option:read"),
-	"DELETE /api/waf/records": accessTokenScopeRule("option:write"),
-	"GET /api/waf/stats":      accessTokenScopeRule("option:read"),
+	"GET /api/waf/overview":    accessTokenScopeRule("option:read"),
+	"PUT /api/waf/settings":    accessTokenScopeRule("option:write"),
+	"GET /api/waf/records":     accessTokenScopeRule("option:read"),
+	"DELETE /api/waf/records":  accessTokenScopeRule("option:write"),
+	"GET /api/waf/stats":       accessTokenScopeRule("option:read"),
+	"GET /api/waf/human-check": accessTokenScopeRule("option:read"),
+	"PUT /api/waf/human-check": accessTokenScopeRule("option:write"),
 
 	// router/api-router.go: /api/custom-oauth-provider, /api/ratio_sync
 	"POST /api/custom-oauth-provider/discovery": accessTokenScopeRule("option:write"),

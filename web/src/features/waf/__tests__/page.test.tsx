@@ -25,12 +25,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WAF } from '..'
 import {
   clearWafRecords,
+  getWafHumanCheck,
   getWafOverview,
   getWafStats,
   listWafRecords,
+  updateWafHumanCheck,
   updateWafSettings,
 } from '../api'
-import type { WAFOverview, WAFRecord } from '../types'
+import type { WAFHumanCheckOverview, WAFOverview, WAFRecord } from '../types'
 
 vi.mock('@/features/waf/api', () => ({
   getWafOverview: vi.fn(),
@@ -38,9 +40,12 @@ vi.mock('@/features/waf/api', () => ({
   listWafRecords: vi.fn(),
   getWafStats: vi.fn(),
   clearWafRecords: vi.fn(),
+  getWafHumanCheck: vi.fn(),
+  updateWafHumanCheck: vi.fn(),
   WAF_OVERVIEW_QUERY_KEY: ['waf', 'overview'],
   WAF_STATS_QUERY_KEY: ['waf', 'stats'],
   WAF_RECORDS_QUERY_KEY: ['waf', 'records'],
+  WAF_HUMAN_CHECK_QUERY_KEY: ['waf', 'human-check'],
 }))
 
 const overview: WAFOverview = {
@@ -109,6 +114,29 @@ const record: WAFRecord = {
   host: 'ai.example.com',
 }
 
+const humanCheck: WAFHumanCheckOverview = {
+  enabled: true,
+  mode: 'monitor',
+  difficulty: 3,
+  challenge_ttl_seconds: 120,
+  actions: {
+    login: true,
+    register: true,
+    send_email: true,
+    reset_password: true,
+  },
+  stats: {
+    window_hours: 24,
+    passed: 120,
+    rejected: 7,
+    observed: 7,
+    by_action: [{ action: 'login', passed: 100, rejected: 3 }],
+    by_reason: [{ reason: 'missing', count: 5 }],
+    top_ips: [{ ip: '1.2.3.4', passed: 0, rejected: 4 }],
+    started_at: 1_764_700_000,
+  },
+}
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: {
@@ -139,6 +167,8 @@ beforeEach(() => {
     enabled: true,
   })
   vi.mocked(clearWafRecords).mockResolvedValue(0)
+  vi.mocked(getWafHumanCheck).mockResolvedValue(humanCheck)
+  vi.mocked(updateWafHumanCheck).mockResolvedValue(humanCheck)
 })
 
 afterEach(() => {
@@ -292,5 +322,57 @@ it('keeps a retry action when the overview fails to load', async () => {
   expect(screen.getByText('overview down')).toBeVisible()
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
   await waitFor(() => expect(getWafOverview).toHaveBeenCalledTimes(2))
+  client.clear()
+})
+
+it('saves the whole human check configuration and reports success', async () => {
+  const client = renderPage()
+  const toggle = await screen.findByRole('switch', {
+    name: 'Enable human check',
+  })
+  expect(toggle).toBeChecked()
+
+  await userEvent.click(toggle)
+  const card = toggle.closest('[data-slot="card"]')
+  if (!card) throw new Error('human check card not found')
+  await userEvent.click(
+    within(card as HTMLElement).getByRole('button', { name: 'Save' })
+  )
+
+  await waitFor(() => expect(updateWafHumanCheck).toHaveBeenCalledTimes(1))
+  expect(vi.mocked(updateWafHumanCheck).mock.calls[0][0]).toEqual({
+    enabled: false,
+    mode: 'monitor',
+    difficulty: 3,
+    challenge_ttl_seconds: 120,
+    actions: {
+      login: true,
+      register: true,
+      send_email: true,
+      reset_password: true,
+    },
+  })
+  expect(await screen.findByText('Human check settings saved')).toBeVisible()
+  client.clear()
+})
+
+it('shows the empty human check statistics state', async () => {
+  vi.mocked(getWafHumanCheck).mockResolvedValue({
+    ...humanCheck,
+    stats: {
+      window_hours: 24,
+      passed: 0,
+      rejected: 0,
+      observed: 0,
+      by_action: [],
+      by_reason: [],
+      top_ips: [],
+      started_at: 1_764_700_000,
+    },
+  })
+  const client = renderPage()
+
+  expect(await screen.findByText('No human check data yet.')).toBeVisible()
+  expect(screen.queryByText('Pass rate')).toBeNull()
   client.clear()
 })
