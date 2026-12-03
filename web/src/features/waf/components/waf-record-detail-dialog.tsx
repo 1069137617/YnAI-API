@@ -104,6 +104,11 @@ export function WAFRecordDetailDialog(props: WAFRecordDetailDialogProps) {
         <WAFDetailField label={t('Status')}>
           {String(record.status || '-')}
         </WAFDetailField>
+        {record.action === 'monitor' ? (
+          <WAFDetailField label={t('Status if blocked')}>
+            {String(record.waf_status || '-')}
+          </WAFDetailField>
+        ) : null}
         <WAFDetailField label={t('User-Agent')}>
           {record.user_agent || '-'}
         </WAFDetailField>

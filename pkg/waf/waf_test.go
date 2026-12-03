@@ -349,3 +349,84 @@ func TestNormalizeCustomRulesGeneratesID(t *testing.T) {
 	assert.Equal(t, ActionBlock, rules[0].Action)
 	assert.Equal(t, "any", rules[0].Match)
 }
+
+func TestAutoBanTriggersAtThresholdAndExpires(t *testing.T) {
+	runtime := testRuntime(t, func(config *Config) {
+		config.BanEnabled = true
+		config.BanThreshold = 3
+		config.BanWindow = time.Minute
+		config.BanDuration = time.Hour
+	})
+	const ip = "203.0.113.61"
+	now := time.Now()
+	t.Cleanup(func() { runtime.ClearBans() })
+
+	// CC 限流不是攻击证据，不计入封禁次数。
+	until, banned := runtime.RecordAttack(ip, RuleRateLimit, "/api/status", now)
+	assert.False(t, banned)
+	assert.True(t, until.IsZero())
+	_, banned = runtime.RecordAttack(ip, RuleConcurrencyLimit, "/api/status", now)
+	assert.False(t, banned)
+
+	until, banned = runtime.RecordAttack(ip, RuleScannerUserAgent, "/api/status", now)
+	assert.False(t, banned)
+	until, banned = runtime.RecordAttack(ip, RuleProbePath, "/.env", now)
+	assert.False(t, banned)
+	until, banned = runtime.RecordAttack(ip, RuleSQLInjection, "/api/users", now)
+	require.True(t, banned, "第三次规则命中应触发封禁")
+	assert.Equal(t, now.Add(time.Hour).Unix(), until.Unix())
+
+	hit := runtime.CheckBan(ip, "/api/status", now)
+	require.NotNil(t, hit)
+	assert.Equal(t, RuleAutoBan, hit.RuleID)
+	assert.Equal(t, StatusBlocked, hit.Status)
+	assert.Equal(t, ActionBlock, hit.Action)
+	assert.Positive(t, hit.RetryAfter)
+
+	bans := runtime.Bans(now)
+	require.Len(t, bans, 1)
+	assert.Equal(t, ip, bans[0].Ip)
+	assert.Equal(t, 3, bans[0].Hits)
+	assert.EqualValues(t, 1, bans[0].Blocked)
+
+	// 到期后自动失效，名单里不再残留。
+	assert.Nil(t, runtime.CheckBan(ip, "/api/status", now.Add(2*time.Hour)))
+	assert.Empty(t, runtime.Bans(now.Add(2*time.Hour)))
+}
+
+func TestAutoBanWindowResetsAndUnban(t *testing.T) {
+	runtime := testRuntime(t, func(config *Config) {
+		config.BanEnabled = true
+		config.BanThreshold = 2
+		config.BanWindow = time.Minute
+		config.BanDuration = time.Hour
+	})
+	const ip = "203.0.113.62"
+	now := time.Now()
+	t.Cleanup(func() { runtime.ClearBans() })
+
+	_, banned := runtime.RecordAttack(ip, RuleScannerUserAgent, "/api/status", now)
+	require.False(t, banned)
+	// 跨出计数窗口后重新计数，不应累计上一窗。
+	_, banned = runtime.RecordAttack(ip, RuleScannerUserAgent, "/api/status", now.Add(2*time.Minute))
+	assert.False(t, banned)
+	_, banned = runtime.RecordAttack(ip, RuleScannerUserAgent, "/api/status", now.Add(2*time.Minute))
+	require.True(t, banned)
+
+	assert.True(t, runtime.Unban(ip))
+	assert.False(t, runtime.Unban(ip), "重复解封应返回 false")
+	assert.Nil(t, runtime.CheckBan(ip, "/api/status", now.Add(2*time.Minute)))
+}
+
+func TestAutoBanDisabledKeepsOnlyCounting(t *testing.T) {
+	runtime := testRuntime(t, nil)
+	const ip = "203.0.113.63"
+	now := time.Now()
+
+	for range 5 {
+		_, banned := runtime.RecordAttack(ip, RuleScannerUserAgent, "/api/status", now)
+		assert.False(t, banned)
+	}
+	assert.Nil(t, runtime.CheckBan(ip, "/api/status", now))
+	assert.Empty(t, runtime.Bans(now))
+}

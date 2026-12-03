@@ -63,6 +63,14 @@ type wafConcurrencyConfig struct {
 	Count   int  `json:"count"`
 }
 
+// wafAutoBanConfig 是攻击次数封禁配置：窗口内命中阈值次即封禁该 IP。
+type wafAutoBanConfig struct {
+	Enabled         bool `json:"enabled"`
+	Threshold       int  `json:"threshold"`
+	WindowSeconds   int  `json:"window_seconds"`
+	DurationSeconds int  `json:"duration_seconds"`
+}
+
 // wafSettingsRequest 是全量替换式的保存请求；前端每次都提交完整配置。
 type wafSettingsRequest struct {
 	Enabled          bool                 `json:"enabled"`
@@ -76,6 +84,7 @@ type wafSettingsRequest struct {
 	BodyLimitKB      int                  `json:"body_limit_kb"`
 	RateLimit        wafRateLimitConfig   `json:"rate_limit"`
 	ConcurrencyLimit wafConcurrencyConfig `json:"concurrency_limit"`
+	AutoBan          wafAutoBanConfig     `json:"auto_ban"`
 	CustomRules      []waf.CustomRule     `json:"custom_rules"`
 	RetentionDays    int                  `json:"retention_days"`
 	MaxRecords       int                  `json:"max_records"`
@@ -105,6 +114,7 @@ type wafOverviewResponse struct {
 	BodyLimitKB      int                  `json:"body_limit_kb"`
 	RateLimit        wafRateLimitConfig   `json:"rate_limit"`
 	ConcurrencyLimit wafConcurrencyConfig `json:"concurrency_limit"`
+	AutoBan          wafAutoBanConfig     `json:"auto_ban"`
 	CustomRules      []waf.CustomRule     `json:"custom_rules"`
 	RetentionDays    int                  `json:"retention_days"`
 	MaxRecords       int                  `json:"max_records"`
@@ -213,6 +223,42 @@ func GetWAFStats(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": wafStatsResponse{WindowHours: hours, WAFHitStats: stats}})
 }
 
+// ListWAFBans 返回当前生效的自动封禁。封禁状态只在内存里，进程重启即清空。
+func ListWAFBans(c *gin.Context) {
+	items := waf.Current().Bans(time.Now())
+	if items == nil {
+		items = []waf.Ban{}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"items": items,
+			"total": len(items),
+		},
+	})
+}
+
+// UnbanWAFIP 手动解除单个 IP 的封禁，data.removed 表示该 IP 之前是否在封禁名单里。
+func UnbanWAFIP(c *gin.Context) {
+	ip := strings.TrimSpace(c.Param("ip"))
+	if ip == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "ip is required"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    gin.H{"removed": waf.Current().Unban(ip)},
+	})
+}
+
+// ClearWAFBans 清空封禁名单与攻击计数，返回清掉的封禁条数。
+func ClearWAFBans(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    gin.H{"removed": waf.Current().ClearBans()},
+	})
+}
+
 // ClearWAFRecords 清空全部拦截记录，返回删除条数。
 func ClearWAFRecords(c *gin.Context) {
 	deleted, err := model.DeleteAllWAFHits()
@@ -255,11 +301,17 @@ func buildWAFOverview(c *gin.Context, setting waf_setting.WAFSetting, stats mode
 		BodyLimitKB:      setting.BodyLimitKB,
 		RateLimit:        wafRateLimitConfig{Enabled: setting.RuleRateLimit, Count: setting.RateLimitCount, WindowSeconds: setting.RateLimitWindowSeconds},
 		ConcurrencyLimit: wafConcurrencyConfig{Enabled: setting.RuleConcurrencyLimit, Count: setting.ConcurrencyLimit},
-		CustomRules:      customRules,
-		RetentionDays:    setting.RetentionDays,
-		MaxRecords:       setting.MaxRecords,
-		Stats:            wafStatsResponse{WindowHours: wafOverviewStatsHours, WAFHitStats: stats},
-		Storage:          wafStorageStats{RecordsTotal: total, OldestCreatedAt: oldest},
+		AutoBan: wafAutoBanConfig{
+			Enabled:         setting.AutoBanEnabled,
+			Threshold:       setting.AutoBanThreshold,
+			WindowSeconds:   setting.AutoBanWindowSeconds,
+			DurationSeconds: setting.AutoBanDurationSeconds,
+		},
+		CustomRules:   customRules,
+		RetentionDays: setting.RetentionDays,
+		MaxRecords:    setting.MaxRecords,
+		Stats:         wafStatsResponse{WindowHours: wafOverviewStatsHours, WAFHitStats: stats},
+		Storage:       wafStorageStats{RecordsTotal: total, OldestCreatedAt: oldest},
 	}
 }
 
@@ -294,6 +346,15 @@ func buildWAFOptionValues(request wafSettingsRequest) (map[string]string, error)
 	}
 	if request.ConcurrencyLimit.Count < 1 || request.ConcurrencyLimit.Count > 1024 {
 		return nil, errWAF("concurrency limit must be between 1 and 1024")
+	}
+	if request.AutoBan.Threshold < 1 || request.AutoBan.Threshold > 10000 {
+		return nil, errWAF("auto ban threshold must be between 1 and 10000")
+	}
+	if request.AutoBan.WindowSeconds < 10 || request.AutoBan.WindowSeconds > 86400 {
+		return nil, errWAF("auto ban window must be between 10 and 86400 seconds")
+	}
+	if request.AutoBan.DurationSeconds < 60 || request.AutoBan.DurationSeconds > 604800 {
+		return nil, errWAF("auto ban duration must be between 60 and 604800 seconds")
 	}
 	if request.RetentionDays < 1 || request.RetentionDays > 90 {
 		return nil, errWAF("record retention must be between 1 and 90 days")
@@ -334,6 +395,10 @@ func buildWAFOptionValues(request wafSettingsRequest) (map[string]string, error)
 		wafOptionPrefix + "rate_limit_count":          strconv.Itoa(request.RateLimit.Count),
 		wafOptionPrefix + "rate_limit_window_seconds": strconv.Itoa(request.RateLimit.WindowSeconds),
 		wafOptionPrefix + "concurrency_limit":         strconv.Itoa(request.ConcurrencyLimit.Count),
+		wafOptionPrefix + "auto_ban_enabled":          strconv.FormatBool(request.AutoBan.Enabled),
+		wafOptionPrefix + "auto_ban_threshold":        strconv.Itoa(request.AutoBan.Threshold),
+		wafOptionPrefix + "auto_ban_window_seconds":   strconv.Itoa(request.AutoBan.WindowSeconds),
+		wafOptionPrefix + "auto_ban_duration_seconds": strconv.Itoa(request.AutoBan.DurationSeconds),
 		wafOptionPrefix + "custom_rules":              string(customRulesJSON),
 		wafOptionPrefix + "retention_days":            strconv.Itoa(request.RetentionDays),
 		wafOptionPrefix + "max_records":               strconv.Itoa(request.MaxRecords),

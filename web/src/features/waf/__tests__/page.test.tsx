@@ -24,15 +24,23 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { WAF } from '..'
 import {
+  clearWafBans,
   clearWafRecords,
   getWafHumanCheck,
   getWafOverview,
   getWafStats,
+  listWafBans,
   listWafRecords,
+  unbanWafIp,
   updateWafHumanCheck,
   updateWafSettings,
 } from '../api'
-import type { WAFHumanCheckOverview, WAFOverview, WAFRecord } from '../types'
+import type {
+  WAFBan,
+  WAFHumanCheckOverview,
+  WAFOverview,
+  WAFRecord,
+} from '../types'
 
 vi.mock('@/features/waf/api', () => ({
   getWafOverview: vi.fn(),
@@ -40,12 +48,16 @@ vi.mock('@/features/waf/api', () => ({
   listWafRecords: vi.fn(),
   getWafStats: vi.fn(),
   clearWafRecords: vi.fn(),
+  listWafBans: vi.fn(),
+  unbanWafIp: vi.fn(),
+  clearWafBans: vi.fn(),
   getWafHumanCheck: vi.fn(),
   updateWafHumanCheck: vi.fn(),
   WAF_OVERVIEW_QUERY_KEY: ['waf', 'overview'],
   WAF_STATS_QUERY_KEY: ['waf', 'stats'],
   WAF_RECORDS_QUERY_KEY: ['waf', 'records'],
   WAF_HUMAN_CHECK_QUERY_KEY: ['waf', 'human-check'],
+  WAF_BANS_QUERY_KEY: ['waf', 'bans'],
 }))
 
 const overview: WAFOverview = {
@@ -71,6 +83,12 @@ const overview: WAFOverview = {
   body_limit_kb: 64,
   rate_limit: { enabled: true, count: 600, window_seconds: 60 },
   concurrency_limit: { enabled: false, count: 16 },
+  auto_ban: {
+    enabled: false,
+    threshold: 20,
+    window_seconds: 600,
+    duration_seconds: 3_600,
+  },
   custom_rules: [
     {
       id: 'cr_1',
@@ -108,10 +126,22 @@ const record: WAFRecord = {
   action: 'block',
   severity: 'high',
   status: 403,
+  waf_status: 403,
   user_agent: 'sqlmap/1.7',
   request_id: 'req-1',
   matched: 'union select',
   host: 'ai.example.com',
+}
+
+const bannedIP: WAFBan = {
+  ip: '5.6.7.8',
+  since: 1_764_000_000,
+  expires_at: 1_764_003_600,
+  hits: 21,
+  blocked: 143,
+  last_rule_id: 'scanner_ua',
+  last_path: '/wp-login.php',
+  last_seen_at: 1_764_000_100,
 }
 
 const humanCheck: WAFHumanCheckOverview = {
@@ -167,6 +197,9 @@ beforeEach(() => {
     enabled: true,
   })
   vi.mocked(clearWafRecords).mockResolvedValue(0)
+  vi.mocked(listWafBans).mockResolvedValue({ items: [], total: 0 })
+  vi.mocked(unbanWafIp).mockResolvedValue(true)
+  vi.mocked(clearWafBans).mockResolvedValue(0)
   vi.mocked(getWafHumanCheck).mockResolvedValue(humanCheck)
   vi.mocked(updateWafHumanCheck).mockResolvedValue(humanCheck)
 })
@@ -199,6 +232,12 @@ it('saves the complete configuration when the master switch is turned on', async
     rate_limit: { enabled: true, count: 600, window_seconds: 60 },
     concurrency_limit: { enabled: false, count: 16 },
     custom_rules: overview.custom_rules,
+    auto_ban: {
+      enabled: false,
+      threshold: 20,
+      window_seconds: 600,
+      duration_seconds: 3_600,
+    },
     retention_days: 7,
     max_records: 50_000,
   })
@@ -374,5 +413,48 @@ it('shows the empty human check statistics state', async () => {
 
   expect(await screen.findByText('No human check data yet.')).toBeVisible()
   expect(screen.queryByText('Pass rate')).toBeNull()
+  client.clear()
+})
+
+it('lists banned IPs and unbans one of them', async () => {
+  vi.mocked(listWafBans).mockResolvedValue({ items: [bannedIP], total: 1 })
+  const client = renderPage()
+
+  expect(await screen.findByText('5.6.7.8')).toBeVisible()
+  expect(screen.getByText('/wp-login.php')).toBeVisible()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Unban' }))
+
+  await waitFor(() => expect(unbanWafIp).toHaveBeenCalledTimes(1))
+  expect(vi.mocked(unbanWafIp).mock.calls[0][0]).toBe('5.6.7.8')
+  expect(await screen.findByText('IP unbanned')).toBeVisible()
+  client.clear()
+})
+
+it('shows the empty auto ban state when nobody is banned', async () => {
+  const client = renderPage()
+
+  expect(await screen.findByText('No IP is banned right now.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Clear bans' })).toBeDisabled()
+  client.clear()
+})
+
+it('shows the status a monitored request would get if it were blocked', async () => {
+  vi.mocked(listWafRecords).mockResolvedValue({
+    items: [
+      { ...record, id: 3, action: 'monitor', status: 200, waf_status: 403 },
+    ],
+    total: 1,
+    page: 1,
+    page_size: 20,
+  })
+  const client = renderPage()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
+
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('Status if blocked')).toBeVisible()
+  expect(within(dialog).getByText('200')).toBeVisible()
+  expect(within(dialog).getByText('403')).toBeVisible()
   client.clear()
 })

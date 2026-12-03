@@ -35,6 +35,7 @@ import {
   WAF_STATS_QUERY_KEY,
 } from './api'
 import { WAFAdvancedCard } from './components/waf-advanced-card'
+import { WAFAutoBanCard } from './components/waf-auto-ban-card'
 import { WAFCcCard } from './components/waf-cc-card'
 import { WAFCustomRulesCard } from './components/waf-custom-rules-card'
 import { WAFHumanCheckCard } from './components/waf-human-check-card'
@@ -169,6 +170,15 @@ export function WAF() {
           onApply={applyPatch}
         />
         <WAFCcCard
+          draft={draft}
+          saving={saving}
+          valid={numbersValid}
+          onChange={patchDraft}
+          onSave={() => {
+            void save(draft)
+          }}
+        />
+        <WAFAutoBanCard
           draft={draft}
           saving={saving}
           valid={numbersValid}

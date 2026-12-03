@@ -173,6 +173,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/waf/stats":       accessTokenScopeRule("option:read"),
 	"GET /api/waf/human-check": accessTokenScopeRule("option:read"),
 	"PUT /api/waf/human-check": accessTokenScopeRule("option:write"),
+	"GET /api/waf/bans":        accessTokenScopeRule("option:read"),
+	"DELETE /api/waf/bans":     accessTokenScopeRule("option:write"),
+	"DELETE /api/waf/bans/:ip": accessTokenScopeRule("option:write"),
 
 	// router/api-router.go: /api/custom-oauth-provider, /api/ratio_sync
 	"POST /api/custom-oauth-provider/discovery": accessTokenScopeRule("option:write"),

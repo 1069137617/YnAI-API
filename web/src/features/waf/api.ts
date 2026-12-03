@@ -24,6 +24,7 @@ import {
 
 import type {
   WAFApiResponse,
+  WAFBanList,
   WAFHumanCheckActions,
   WAFHumanCheckOverview,
   WAFHumanCheckSettings,
@@ -110,6 +111,36 @@ export async function getWafStats(hours: number): Promise<WAFStats> {
     by_rule: data.by_rule ?? [],
     top_ips: data.top_ips,
   }
+}
+
+/** 封禁名单查询键。 */
+export const WAF_BANS_QUERY_KEY = ['waf', 'bans'] as const
+
+/** 拉取当前生效的自动封禁名单。 */
+export async function listWafBans(): Promise<WAFBanList> {
+  const response = await api.get<WAFApiResponse<WAFBanList>>('/api/waf/bans')
+  const data = requireServerSuccess(response.data).data
+  if (!data) {
+    throw createServerError(response.data, 'Bans could not be loaded.')
+  }
+  return { items: data.items ?? [], total: data.total ?? 0 }
+}
+
+/** 解除单个 IP 的封禁，返回该 IP 之前是否在封禁名单里。 */
+export async function unbanWafIp(ip: string): Promise<boolean> {
+  const response = await api.delete<WAFApiResponse<{ removed: boolean }>>(
+    `/api/waf/bans/${encodeURIComponent(ip)}`
+  )
+  const data = requireServerSuccess(response.data).data
+  return data?.removed ?? false
+}
+
+/** 清空封禁名单，返回清掉的条数。 */
+export async function clearWafBans(): Promise<number> {
+  const response =
+    await api.delete<WAFApiResponse<{ removed: number }>>('/api/waf/bans')
+  const data = requireServerSuccess(response.data).data
+  return data?.removed ?? 0
 }
 
 /** 清空全部拦截记录，返回删除条数。 */

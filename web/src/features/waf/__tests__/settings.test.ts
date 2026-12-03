@@ -57,6 +57,12 @@ function settings(overrides: Partial<WAFSettings> = {}): WAFSettings {
     body_limit_kb: 64,
     rate_limit: { enabled: true, count: 600, window_seconds: 60 },
     concurrency_limit: { enabled: false, count: 16 },
+    auto_ban: {
+      enabled: false,
+      threshold: 20,
+      window_seconds: 600,
+      duration_seconds: 3_600,
+    },
     custom_rules: [],
     retention_days: 7,
     max_records: 50_000,
@@ -177,6 +183,38 @@ describe('settings normalization', () => {
     expect(isWafNumbersValid(settings({ retention_days: 0 }))).toBe(false)
     expect(isWafNumbersValid(settings())).toBe(true)
     expect(clampWafNumber('max_records', 0)).toBe(1_000)
+  })
+
+  test('auto ban numbers are clamped and validated before saving', () => {
+    const payload = toWafPayload(
+      settings({
+        auto_ban: {
+          enabled: true,
+          threshold: 0,
+          window_seconds: 5,
+          duration_seconds: 999_999,
+        },
+      })
+    )
+    expect(payload.auto_ban).toEqual({
+      enabled: true,
+      threshold: 1,
+      window_seconds: 10,
+      duration_seconds: 604_800,
+    })
+    expect(isWafNumbersValid(settings())).toBe(true)
+    expect(
+      isWafNumbersValid(
+        settings({
+          auto_ban: {
+            enabled: true,
+            threshold: 20,
+            window_seconds: 5,
+            duration_seconds: 3_600,
+          },
+        })
+      )
+    ).toBe(false)
   })
 
   test('custom rules are normalized before saving', () => {

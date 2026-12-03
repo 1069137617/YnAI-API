@@ -38,6 +38,9 @@ import (
 // wafRuntimeProvider 是测试替换点；生产环境始终返回按配置重建的运行时。
 var wafRuntimeProvider = waf.Current
 
+// wafHitEnqueue 是测试替换点；生产环境直接把命中记录投进异步批量写库队列。
+var wafHitEnqueue = model.EnqueueWAFHit
+
 // WAF 是引擎级兜底中间件：它在路由注册前挂载，因此同时覆盖 /api 控制面、
 // /v1 中继和前端页面。总开关关闭时只做一次原子读取便放行。
 func WAF() gin.HandlerFunc {
@@ -57,8 +60,15 @@ func WAF() gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		// 被排除的路径（含 /api/waf 自身）不参与任何判定，被封的运营也能随时进页面解封。
 		if runtime.PathExcluded(c.Request.URL.Path) {
 			c.Next()
+			return
+		}
+		// 自动封禁优先于所有规则：封禁期内直接 403，并且不写拦截记录——被封 IP 的
+		// 持续流量会把记录表写满，封禁效果由封禁列表里的拦截计数体现。
+		if hit := runtime.CheckBan(ip, c.Request.URL.Path, time.Now()); hit != nil {
+			abortWAFRequest(c, hit)
 			return
 		}
 		release, hit := runtime.Acquire(ip, time.Now())
@@ -106,13 +116,43 @@ type wafBodyReader struct {
 	io.Closer
 }
 
-// handleWAFHit 记录命中并按处置动作决定拦截还是放行。
+// handleWAFHit 记录命中并按处置动作决定拦截还是放行。仅记录模式下请求照常执行，
+// 真实响应码要等业务处理完才拿得到，所以这类记录放到 c.Next() 之后落库。
 func handleWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte) {
-	recordWAFHit(c, hit, ip, bodyHead)
 	if hit.Action == waf.ActionMonitor {
+		status := 0
+		defer func() {
+			if status == 0 {
+				// 下游 panic 时由 gin 的 Recovery 统一回 500，这里按 500 记账。
+				status = http.StatusInternalServerError
+			}
+			recordWAFHit(c, hit, ip, bodyHead, status)
+			noteWAFAttack(hit, ip, c.Request.URL.Path)
+		}()
 		c.Next()
+		status = c.Writer.Status()
 		return
 	}
+	recordWAFHit(c, hit, ip, bodyHead, hit.Status)
+	noteWAFAttack(hit, ip, c.Request.URL.Path)
+	abortWAFRequest(c, hit)
+}
+
+// noteWAFAttack 把这次命中计入攻击次数，达到阈值即封禁该 IP 并打一行系统日志。
+// CC 限流不计入（由 waf.RecordAttack 内部排除）。
+func noteWAFAttack(hit *waf.Hit, ip, path string) {
+	runtime := wafRuntimeProvider()
+	if runtime == nil {
+		return
+	}
+	until, banned := runtime.RecordAttack(ip, hit.RuleID, path, time.Now())
+	if banned {
+		common.SysLog(common.LogText("WAF auto ban: %s blocked until %s (rule %s)", ip, until.Format(time.RFC3339), hit.RuleID))
+	}
+}
+
+// abortWAFRequest 用命中给出的状态码中断请求并返回统一报文。
+func abortWAFRequest(c *gin.Context, hit *waf.Hit) {
 	c.Header("X-WAF-Rule", hit.RuleID)
 	if hit.RetryAfter > 0 {
 		c.Header("Retry-After", strconv.Itoa(hit.RetryAfter))
@@ -133,9 +173,11 @@ func handleWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte) {
 	c.Abort()
 }
 
-func recordWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte) {
+// recordWAFHit 落一条命中记录。status 是这次请求真实返回给客户端的状态码，
+// hit.Status 另存为 WafStatus，用来区分「规则判决」与「实际结果」。
+func recordWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte, status int) {
 	request := c.Request
-	model.EnqueueWAFHit(model.WAFHit{
+	wafHitEnqueue(model.WAFHit{
 		CreatedAt: time.Now().Unix(),
 		Ip:        ip,
 		Method:    request.Method,
@@ -147,7 +189,8 @@ func recordWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte) {
 		Category:  hit.Category,
 		Action:    hit.Action,
 		Severity:  hit.Severity,
-		Status:    hit.Status,
+		Status:    status,
+		WafStatus: hit.Status,
 		UserAgent: truncateWAFText(request.UserAgent(), 512),
 		RequestId: c.GetString(common.RequestIdKey),
 		Matched:   truncateWAFText(hit.Matched, 255),

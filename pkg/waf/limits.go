@@ -23,8 +23,8 @@ import (
 	"time"
 )
 
-// limitState 保存每 IP 的 CC 计数。它独立于规则快照，改规则/阈值不会清空
-// 当前窗口，避免运营改配置时攻击者顺势拿到一整窗新额度。
+// limitState 保存每 IP 的 CC 计数。它随运行时快照一起重建，因此保存一次配置
+// 会重置当前窗口；封禁名单不在这里，见 ban.go 的进程级共享状态。
 type limitState struct {
 	mu          sync.Mutex
 	rates       map[string]*rateEntry

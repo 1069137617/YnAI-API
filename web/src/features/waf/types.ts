@@ -90,6 +90,14 @@ export type WAFConcurrencyLimit = {
   count: number
 }
 
+/** 攻击次数封禁配置：窗口内命中阈值次即封禁该 IP。 */
+export type WAFAutoBan = {
+  enabled: boolean
+  threshold: number
+  window_seconds: number
+  duration_seconds: number
+}
+
 /** PUT /api/waf/settings 接收的完整配置对象。 */
 export type WAFSettings = {
   enabled: boolean
@@ -103,6 +111,7 @@ export type WAFSettings = {
   body_limit_kb: number
   rate_limit: WAFRateLimit
   concurrency_limit: WAFConcurrencyLimit
+  auto_ban: WAFAutoBan
   custom_rules: WAFCustomRule[]
   retention_days: number
   max_records: number
@@ -158,11 +167,32 @@ export type WAFRecord = {
   category: string
   action: WAFAction
   severity: string
+  /** 这次请求真实返回给客户端的状态码。 */
   status: number
+  /** 规则命中时 WAF 本应返回的状态码（block 403 / CC 429）。 */
+  waf_status: number
   user_agent: string
   request_id: string
   matched: string
   host: string
+}
+
+/** 一条生效中的自动封禁，时间均为 Unix 秒。 */
+export type WAFBan = {
+  ip: string
+  since: number
+  expires_at: number
+  hits: number
+  blocked: number
+  last_rule_id: string
+  last_path: string
+  last_seen_at: number
+}
+
+/** GET /api/waf/bans 的返回数据。 */
+export type WAFBanList = {
+  items: WAFBan[]
+  total: number
 }
 
 /** 拦截记录分页结果。 */

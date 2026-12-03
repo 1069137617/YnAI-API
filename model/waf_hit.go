@@ -50,7 +50,12 @@ type WAFHit struct {
 	Category  string `json:"category" gorm:"type:varchar(32)"`
 	Action    string `json:"action" gorm:"type:varchar(16);index"`
 	Severity  string `json:"severity" gorm:"type:varchar(16)"`
-	Status    int    `json:"status"`
+	// Status 是这次请求真实返回给客户端的状态码：仅记录模式下请求照常放行，
+	// 因此它是业务处理后的真实响应码；拦截模式下等于 WafStatus。
+	Status int `json:"status"`
+	// WafStatus 是规则命中时 WAF 本应返回的状态码（block 403 / CC 429），
+	// 仅记录模式下用它说明「如果开启拦截会是什么结果」。
+	WafStatus int    `json:"waf_status"`
 	UserAgent string `json:"user_agent" gorm:"type:varchar(512)"`
 	RequestId string `json:"request_id" gorm:"type:varchar(64)"`
 	Matched   string `json:"matched" gorm:"type:varchar(255)"`

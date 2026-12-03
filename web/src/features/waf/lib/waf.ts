@@ -131,6 +131,9 @@ export const WAF_NUMBER_RANGES = {
   'rate_limit.count': { min: 1, max: 100_000 },
   'rate_limit.window_seconds': { min: 10, max: 3_600 },
   'concurrency_limit.count': { min: 1, max: 1_024 },
+  'auto_ban.threshold': { min: 1, max: 10_000 },
+  'auto_ban.window_seconds': { min: 10, max: 86_400 },
+  'auto_ban.duration_seconds': { min: 60, max: 604_800 },
   body_limit_kb: { min: 1, max: 1_024 },
   retention_days: { min: 1, max: 90 },
   max_records: { min: 1_000, max: 1_000_000 },
@@ -164,6 +167,15 @@ export function isWafNumbersValid(settings: WAFSettings): boolean {
     isWafNumberInRange(
       'concurrency_limit.count',
       settings.concurrency_limit.count
+    ) &&
+    isWafNumberInRange('auto_ban.threshold', settings.auto_ban.threshold) &&
+    isWafNumberInRange(
+      'auto_ban.window_seconds',
+      settings.auto_ban.window_seconds
+    ) &&
+    isWafNumberInRange(
+      'auto_ban.duration_seconds',
+      settings.auto_ban.duration_seconds
     ) &&
     isWafNumberInRange('retention_days', settings.retention_days) &&
     isWafNumberInRange('max_records', settings.max_records)
@@ -329,6 +341,21 @@ export function toWafPayload(settings: WAFSettings): WAFSettings {
         settings.concurrency_limit.count
       ),
     },
+    auto_ban: {
+      enabled: settings.auto_ban.enabled,
+      threshold: clampWafNumber(
+        'auto_ban.threshold',
+        settings.auto_ban.threshold
+      ),
+      window_seconds: clampWafNumber(
+        'auto_ban.window_seconds',
+        settings.auto_ban.window_seconds
+      ),
+      duration_seconds: clampWafNumber(
+        'auto_ban.duration_seconds',
+        settings.auto_ban.duration_seconds
+      ),
+    },
     custom_rules: settings.custom_rules.map(normalizeCustomRule),
     retention_days: clampWafNumber('retention_days', settings.retention_days),
     max_records: clampWafNumber('max_records', settings.max_records),
@@ -373,6 +400,12 @@ export function toWafSettings(overview: WAFOverview): WAFSettings {
         overview.concurrency_limit?.enabled ??
         Boolean(overview.rules?.concurrency_limit),
       count: overview.concurrency_limit?.count ?? 16,
+    },
+    auto_ban: {
+      enabled: Boolean(overview.auto_ban?.enabled),
+      threshold: overview.auto_ban?.threshold ?? 20,
+      window_seconds: overview.auto_ban?.window_seconds ?? 600,
+      duration_seconds: overview.auto_ban?.duration_seconds ?? 3_600,
     },
     custom_rules: (overview.custom_rules ?? []).map((rule) => ({
       id: rule.id ?? '',

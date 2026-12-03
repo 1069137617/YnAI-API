@@ -246,6 +246,9 @@ func SetApiRouter(router *gin.Engine) {
 			wafRoute.GET("/records", controller.ListWAFRecords)
 			wafRoute.DELETE("/records", controller.ClearWAFRecords)
 			wafRoute.GET("/stats", controller.GetWAFStats)
+			wafRoute.GET("/bans", controller.ListWAFBans)
+			wafRoute.DELETE("/bans", controller.ClearWAFBans)
+			wafRoute.DELETE("/bans/:ip", controller.UnbanWAFIP)
 			wafRoute.GET("/human-check", controller.GetHumanCheckAdmin)
 			wafRoute.PUT("/human-check", controller.UpdateHumanCheckAdmin)
 		}

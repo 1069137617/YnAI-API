@@ -62,6 +62,12 @@ type Config struct {
 	RateLimitWindow  time.Duration
 	ConcurrencyLimit int
 
+	// 攻击次数封禁：阈值内命中 BanThreshold 次即封禁该 IP BanDuration 时长。
+	BanEnabled   bool
+	BanThreshold int
+	BanWindow    time.Duration
+	BanDuration  time.Duration
+
 	CustomRules []CustomRule
 }
 
@@ -102,7 +108,15 @@ type Runtime struct {
 	customMetrics []compiledRule // rules without body conditions
 	customBody    []compiledRule // rules with at least one body condition
 
+	banEnabled   bool
+	banThreshold int
+	banWindow    time.Duration
+	banDuration  time.Duration
+
 	limits *limitState
+	// bans 是进程级共享的封禁状态：改配置会重建运行时，但封禁名单必须保留，
+	// 否则运营保存一次设置就等于把所有自动封禁清零。
+	bans *banState
 }
 
 type requestView struct {
@@ -129,7 +143,12 @@ func Build(cfg Config) *Runtime {
 		rateLimitCount:   cfg.RateLimitCount,
 		rateLimitWindow:  cfg.RateLimitWindow,
 		concurrencyLimit: cfg.ConcurrencyLimit,
+		banEnabled:       cfg.BanEnabled,
+		banThreshold:     clampInt(cfg.BanThreshold, 0, 100000),
+		banWindow:        cfg.BanWindow,
+		banDuration:      cfg.BanDuration,
 		limits:           newLimitState(),
+		bans:             sharedBanState,
 	}
 	for _, rule := range cfg.CustomRules {
 		compiled, ok := compileCustomRule(rule)
@@ -528,6 +547,10 @@ func configFromSetting(setting waf_setting.WAFSetting) Config {
 		RateLimitCount:   setting.RateLimitCount,
 		RateLimitWindow:  time.Duration(setting.RateLimitWindowSeconds) * time.Second,
 		ConcurrencyLimit: setting.ConcurrencyLimit,
+		BanEnabled:       setting.AutoBanEnabled,
+		BanThreshold:     setting.AutoBanThreshold,
+		BanWindow:        time.Duration(setting.AutoBanWindowSeconds) * time.Second,
+		BanDuration:      time.Duration(setting.AutoBanDurationSeconds) * time.Second,
 	}
 	cfg.Rules[RuleIPBlacklist] = setting.RuleIPBlacklist
 	cfg.Rules[RuleProbePath] = setting.RuleProbePath

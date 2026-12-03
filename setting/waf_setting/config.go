@@ -52,6 +52,12 @@ type WAFSetting struct {
 	RateLimitWindowSeconds int `json:"rate_limit_window_seconds"`
 	ConcurrencyLimit       int `json:"concurrency_limit"`
 
+	// 攻击次数封禁：窗口内命中规则达到阈值即封禁该 IP，封禁期内一律 403。
+	AutoBanEnabled         bool `json:"auto_ban_enabled"`
+	AutoBanThreshold       int  `json:"auto_ban_threshold"`
+	AutoBanWindowSeconds   int  `json:"auto_ban_window_seconds"`
+	AutoBanDurationSeconds int  `json:"auto_ban_duration_seconds"`
+
 	CustomRules string `json:"custom_rules"` // JSON array of waf.CustomRule
 
 	RetentionDays int `json:"retention_days"`
@@ -89,6 +95,10 @@ var defaultWAFSetting = WAFSetting{
 	RateLimitCount:         600,
 	RateLimitWindowSeconds: 60,
 	ConcurrencyLimit:       16,
+	AutoBanEnabled:         false,
+	AutoBanThreshold:       20,
+	AutoBanWindowSeconds:   600,
+	AutoBanDurationSeconds: 3600,
 	CustomRules:            "[]",
 	RetentionDays:          7,
 	MaxRecords:             50000,
