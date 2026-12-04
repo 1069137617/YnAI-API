@@ -35,6 +35,10 @@ type RequestPluginStep struct {
 	Effects    int                    `json:"effects"`
 	Findings   []RequestPluginFinding `json:"findings,omitempty"`
 	DurationMS int64                  `json:"duration_ms"`
+	// BytesBefore 与 BytesAfter 是这个实例换掉的图片字节数之和：原图与编码结果。
+	// 命中编码缓存的图片照样算进去，没有换掉任何图片时为 0。
+	BytesBefore int64 `json:"bytes_before,omitempty"`
+	BytesAfter  int64 `json:"bytes_after,omitempty"`
 	// Error is the class of a failure.
 	Error string `json:"error_class,omitempty"`
 }

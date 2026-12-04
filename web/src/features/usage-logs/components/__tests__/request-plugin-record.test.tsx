@@ -105,6 +105,8 @@ const other: LogOtherData = {
         version: '1.0.0',
         stage: 'ingress',
         duration_ms: 4,
+        bytes_before: 1_200_000,
+        bytes_after: 800_000,
         error_class: 'timeout',
         findings: [{ rule: 'email-rule', category: 'email', count: 1 }],
       },
@@ -266,6 +268,7 @@ describe('request processing in the log details', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('1.0.0')).toBeInTheDocument()
     expect(screen.getByText('4 ms')).toBeInTheDocument()
+    expect(screen.getByText('Images: 1.2 MB → 800 KB')).toBeInTheDocument()
     expect(screen.getByText('timeout')).toBeInTheDocument()
     expect(screen.getByText('email-rule')).toBeInTheDocument()
   })

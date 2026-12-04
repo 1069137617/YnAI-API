@@ -416,6 +416,11 @@ func (p *Plan) Run(ctx context.Context, call Call) Outcome {
 			return outcome
 		}
 		step.Action, step.Effects = "continue", next.effects
+		// 换掉的图片字节数：同一实例改的所有图片合在一起算，编码缓存的命中也照实计入。
+		for _, media := range next.record.Media {
+			step.BytesBefore += int64(media.From.Bytes)
+			step.BytesAfter += int64(media.To.Bytes)
+		}
 		outcome.Steps = append(outcome.Steps, step)
 		if recorded(next.record) {
 			outcome.Record = append(outcome.Record, next.record)

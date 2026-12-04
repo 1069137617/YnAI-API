@@ -193,6 +193,9 @@ export type RequestPluginAdminStep = {
   stage: string
   action?: string
   duration_ms?: number
+  // 这个实例换掉的图片字节数之和：原图与编码结果，命中编码缓存的也算。
+  bytes_before?: number
+  bytes_after?: number
   error?: string
   error_class?: string
   rule?: string

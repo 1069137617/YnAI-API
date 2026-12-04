@@ -479,6 +479,14 @@ export function RequestPluginAdminSteps(props: {
                 })}
               />
             )}
+            {step.bytes_before ? (
+              <p className='text-xs'>
+                {t('Images: {{from}} → {{to}}', {
+                  from: formatBytes(step.bytes_before, locale),
+                  to: formatBytes(step.bytes_after ?? 0, locale),
+                })}
+              </p>
+            ) : null}
             {error && <DetailRow label={t('Error')} value={error} mono />}
             {rules.length > 0 && (
               <DetailRow label={t('Rules')} value={rules.join(', ')} mono />

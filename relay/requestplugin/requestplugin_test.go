@@ -490,6 +490,18 @@ func TestMediaReencode(t *testing.T) {
 	require.Len(t, outcome.Record[0].Media, 2)
 	assert.Equal(t, 0, outcome.Record[0].Media[0].Index)
 	assert.Equal(t, 1, outcome.Record[0].Media[1].Index)
+	// 步骤里带上被换掉的字节数，日志不存正文也能看出省了多少。
+	require.Len(t, outcome.Steps, 1)
+	step := outcome.Steps[0].RequestPluginStep
+	assert.Positive(t, step.BytesBefore)
+	assert.Less(t, step.BytesAfter, step.BytesBefore)
+	// 同一批图片再跑一次是编码缓存命中，报的字节数必须一样。
+	again := NewPlan().Run(context.Background(), Call{Stage: StageOutbound, Body: []byte(body)})
+	require.Nil(t, again.Failed)
+	require.Len(t, again.Steps, 1)
+	cached := again.Steps[0].RequestPluginStep
+	assert.Equal(t, step.BytesBefore, cached.BytesBefore)
+	assert.Equal(t, step.BytesAfter, cached.BytesAfter)
 	// The hook saw placeholders, sizes and, at outbound, dimensions.
 	assert.JSONEq(t, `[
 		{"index":0,"path":"/messages/0/content/0/image_url/url","mimeType":"image/png","bytes":`+strconv.Itoa(len(large)*3/4-strings.Count(large[len(large)-2:], "="))+`,"width":256,"height":256},
