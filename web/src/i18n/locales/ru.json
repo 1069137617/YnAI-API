@@ -3474,6 +3474,7 @@
     "image": "изображение",
     "Image": "Изображение",
     "Image {{index}}: {{from}} → {{to}}": "Изображение {{index}}: {{from}} → {{to}}",
+    "Images: {{from}} → {{to}}": "Изображения: {{from}} → {{to}}",
     "Image {{index}}: {{from}} → {{to}} (lossless)": "Изображение {{index}}: {{from}} → {{to}} (без потерь)",
     "Image Cache": "Кэш изображений",
     "Image cache input price": "Цена ввода изображений из кэша",

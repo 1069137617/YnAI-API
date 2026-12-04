@@ -3474,6 +3474,7 @@
     "image": "image",
     "Image": "Image",
     "Image {{index}}: {{from}} → {{to}}": "Image {{index}}: {{from}} → {{to}}",
+    "Images: {{from}} → {{to}}": "Images: {{from}} → {{to}}",
     "Image {{index}}: {{from}} → {{to}} (lossless)": "Image {{index}}: {{from}} → {{to}} (lossless)",
     "Image Cache": "Image Cache",
     "Image cache input price": "Image cache input price",

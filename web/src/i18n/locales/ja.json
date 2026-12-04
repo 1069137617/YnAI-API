@@ -3474,6 +3474,7 @@
     "image": "枚",
     "Image": "画像",
     "Image {{index}}: {{from}} → {{to}}": "画像 {{index}}：{{from}} → {{to}}",
+    "Images: {{from}} → {{to}}": "画像：{{from}} → {{to}}",
     "Image {{index}}: {{from}} → {{to}} (lossless)": "画像 {{index}}：{{from}} → {{to}}（ロスレス）",
     "Image Cache": "画像キャッシュ",
     "Image cache input price": "画像キャッシュ入力単価",

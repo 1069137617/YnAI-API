@@ -3474,6 +3474,7 @@
     "image": "张",
     "Image": "图片",
     "Image {{index}}: {{from}} → {{to}}": "图片 {{index}}：{{from}} → {{to}}",
+    "Images: {{from}} → {{to}}": "图片：{{from}} → {{to}}",
     "Image {{index}}: {{from}} → {{to}} (lossless)": "图片 {{index}}：{{from}} → {{to}}（无损）",
     "Image Cache": "图片缓存",
     "Image cache input price": "图片缓存输入价格",

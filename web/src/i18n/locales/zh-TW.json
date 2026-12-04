@@ -3474,6 +3474,7 @@
     "image": "張",
     "Image": "圖片",
     "Image {{index}}: {{from}} → {{to}}": "圖片 {{index}}：{{from}} → {{to}}",
+    "Images: {{from}} → {{to}}": "圖片：{{from}} → {{to}}",
     "Image {{index}}: {{from}} → {{to}} (lossless)": "圖片 {{index}}：{{from}} → {{to}}（無損）",
     "Image Cache": "圖片快取",
     "Image cache input price": "圖片快取輸入價格",

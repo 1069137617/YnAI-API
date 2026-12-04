@@ -3474,6 +3474,7 @@
     "image": "ảnh",
     "Image": "Hình ảnh",
     "Image {{index}}: {{from}} → {{to}}": "Ảnh {{index}}: {{from}} → {{to}}",
+    "Images: {{from}} → {{to}}": "Ảnh: {{from}} → {{to}}",
     "Image {{index}}: {{from}} → {{to}} (lossless)": "Ảnh {{index}}: {{from}} → {{to}} (không mất chất lượng)",
     "Image Cache": "Bộ nhớ đệm ảnh",
     "Image cache input price": "Giá đầu vào ảnh từ bộ nhớ đệm",
