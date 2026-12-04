@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 // 日志展示层的纯函数：只影响面板怎么显示，不改变服务端写入的日志内容。
 
 // 耗时统一收敛到两三位有效数字：7.475583069s 这种原始值会挤爆右列，
