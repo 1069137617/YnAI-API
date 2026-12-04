@@ -349,6 +349,7 @@ type Outcome struct {
 // rejection or failure of an instance whose plugin is not optional.
 func (p *Plan) Run(ctx context.Context, call Call) Outcome {
 	outcome := Outcome{Body: call.Body, Headers: call.Headers}
+	var view mediaView
 	for _, instance := range p.scope(call.Stage, call.Group, call.Model, call.channelType(), call.Bound) {
 		if call.Stage == StageIngress {
 			if call.Late && p.ingressRan[instance.ID] {
@@ -382,7 +383,8 @@ func (p *Plan) Run(ctx context.Context, call Call) Outcome {
 			continue
 		}
 		started := time.Now()
-		next, class, err := p.runInstance(ctx, call, instance, plugin, outcome.Body, outcome.Headers)
+		stageView, stageMedia := view.of(call.form, outcome.Body)
+		next, class, err := p.runInstance(ctx, call, instance, plugin, outcome.Body, stageView, stageMedia, outcome.Headers)
 		step.DurationMS = time.Since(started).Milliseconds()
 		for _, finding := range next.findings {
 			step.Findings = append(step.Findings, relaycommon.RequestPluginFinding{Rule: finding.Rule, Category: finding.Category, Count: finding.Count})
@@ -427,6 +429,29 @@ func (p *Plan) Run(ctx context.Context, call Call) Outcome {
 	return outcome
 }
 
+// mediaView 是一个阶段正文的占位符视图。同一阶段的每个实例读的都是同一份正文，
+// 所以正文只扫描一次，后面的实例直接复用，直到某个实例把正文改掉。
+type mediaView struct {
+	body  []byte
+	view  []byte
+	media []inlineMedia
+	done  bool
+}
+
+// of 返回媒体换成占位符后的正文，同一份正文只扫描一次。表单正文按文本字段读，
+// 不含媒体。
+func (v *mediaView) of(form *formBody, body []byte) ([]byte, []inlineMedia) {
+	if form != nil {
+		return body, nil
+	}
+	if v.done && len(v.body) == len(body) && (len(body) == 0 || &v.body[0] == &body[0]) {
+		return v.view, v.media
+	}
+	view, media := scanMedia(body)
+	v.body, v.view, v.media, v.done = body, view, media, true
+	return view, media
+}
+
 // change is what one instance asked for, checked and ready to commit, with
 // its public record.
 type change struct {
@@ -441,11 +466,7 @@ type change struct {
 
 // runInstance calls one instance on body and checks its effects. The error
 // class names the failure for the audit.
-func (p *Plan) runInstance(ctx context.Context, call Call, instance *request_plugin_setting.Instance, plugin *jsplugin.LoadedPlugin, body []byte, headers []requestpatch.Effect) (change, string, error) {
-	view, media := body, []inlineMedia(nil)
-	if call.form == nil {
-		view, media = scanMedia(body)
-	}
+func (p *Plan) runInstance(ctx context.Context, call Call, instance *request_plugin_setting.Instance, plugin *jsplugin.LoadedPlugin, body, view []byte, media []inlineMedia, headers []requestpatch.Effect) (change, string, error) {
 	request := jsplugin.TransformRequest{Body: view, Summary: call.Summary, Form: call.form != nil}
 	if call.Stage == StageOutbound || call.Stage == StageEgress {
 		request.Headers = queuedHeaders(headers)

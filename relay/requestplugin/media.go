@@ -2,7 +2,9 @@ package requestplugin
 
 import (
 	"bytes"
+	"container/list"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"image"
@@ -10,6 +12,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -30,7 +33,135 @@ import (
 const (
 	maxReencodeBytes  = 20 << 20
 	maxReencodePixels = 40_000_000
+	// maxEncodeCacheEntry 是缓存单条编码结果的上限：再大的图会把别的条目全挤掉。
+	maxEncodeCacheEntry = 8 << 20
 )
+
+// imageEncodeEntry 是一张图的重编码结果：encoded 是编码器产出的字节，为 nil
+// 表示编码后没有变小、正文保持原样；其余字段是公开记录要报告的来源与结果。
+type imageEncodeEntry struct {
+	key       [sha256.Size]byte
+	encoded   []byte
+	mime      string
+	fromBytes int
+	lossless  bool
+}
+
+// imageEncodeCache 按「原图字节 + 效果参数」缓存重编码结果，这样把同一张截图
+// 再发一次（agent 的常见做法）就不用再付一次编码开销。淘汰从最久未使用的那条
+// 开始，总量不超过 limit 字节。
+type imageEncodeCache struct {
+	mu      sync.Mutex
+	list    *list.List
+	entries map[[sha256.Size]byte]*list.Element
+	bytes   int64
+	limit   int64
+}
+
+var (
+	encodeCacheOnce sync.Once
+	encodeCache     *imageEncodeCache
+)
+
+// processImageEncodeCache 在启动读入 .env 之后再定缓存容量：
+// IMAGE_REENCODE_CACHE_MB，设为 0 即关闭缓存。
+func processImageEncodeCache() *imageEncodeCache {
+	encodeCacheOnce.Do(func() {
+		encodeCache = &imageEncodeCache{
+			list:    list.New(),
+			entries: map[[sha256.Size]byte]*list.Element{},
+			limit:   int64(common.GetEnvOrDefault("IMAGE_REENCODE_CACHE_MB", 64)) << 20,
+		}
+	})
+	return encodeCache
+}
+
+// get 取出 key 的结果，并把它记为最近使用。
+func (c *imageEncodeCache) get(key [sha256.Size]byte) (imageEncodeEntry, bool) {
+	if c == nil || c.limit <= 0 {
+		return imageEncodeEntry{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	element, ok := c.entries[key]
+	if !ok {
+		return imageEncodeEntry{}, false
+	}
+	c.list.MoveToFront(element)
+	return *(element.Value.(*imageEncodeEntry)), true
+}
+
+// put 存入结果，必要时淘汰最久未使用的条目直到放得下。
+func (c *imageEncodeCache) put(entry imageEncodeEntry) {
+	if c == nil || c.limit <= 0 || len(entry.encoded) > maxEncodeCacheEntry || len(entry.encoded) > int(c.limit) {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if element, ok := c.entries[entry.key]; ok {
+		stored := element.Value.(*imageEncodeEntry)
+		c.bytes -= int64(len(stored.encoded))
+		*stored = entry
+		c.bytes += int64(len(entry.encoded))
+		c.list.MoveToFront(element)
+	} else {
+		c.bytes += int64(len(entry.encoded))
+		c.entries[entry.key] = c.list.PushFront(&entry)
+	}
+	for c.bytes > c.limit {
+		oldest := c.list.Back()
+		if oldest == nil {
+			break
+		}
+		stored := c.list.Remove(oldest).(*imageEncodeEntry)
+		c.bytes -= int64(len(stored.encoded))
+		delete(c.entries, stored.key)
+	}
+}
+
+// reencodeKey 用原图字节与效果参数给重编码结果取键：编码结果不依赖别的输入。
+func reencodeKey(item inlineMedia, effect requestpatch.Effect) [sha256.Size]byte {
+	hash := sha256.New()
+	hash.Write([]byte(effect.Format))
+	hash.Write([]byte{0})
+	hash.Write([]byte(strconv.Itoa(effect.Quality)))
+	hash.Write([]byte{0})
+	hash.Write([]byte(strconv.Itoa(effect.MaxSide)))
+	hash.Write([]byte{0})
+	hash.Write([]byte(item.data))
+	var key [sha256.Size]byte
+	hash.Sum(key[:0])
+	return key
+}
+
+// reencodeEffect 把一张已编码的图变成效果：替换媒体字符串与其 mime 的
+// json.patch 操作，以及公开记录用的变更；编码没有变小时两者都为空。
+func reencodeEffect(item inlineMedia, entry imageEncodeEntry) ([]requestpatch.Operation, *relaycommon.RequestPluginMediaChange, error) {
+	if entry.encoded == nil {
+		return nil, nil, nil
+	}
+	payload := base64.StdEncoding.EncodeToString(entry.encoded)
+	if item.mimePath == "" {
+		payload = "data:" + entry.mime + ";base64," + payload
+	}
+	value, err := common.Marshal(payload)
+	if err != nil {
+		return nil, nil, err
+	}
+	ops := []requestpatch.Operation{{Op: "replace", Path: item.path, Value: value}}
+	if item.mimePath != "" {
+		mimeValue, err := common.Marshal(entry.mime)
+		if err != nil {
+			return nil, nil, err
+		}
+		ops = append(ops, requestpatch.Operation{Op: "replace", Path: item.mimePath, Value: mimeValue})
+	}
+	return ops, &relaycommon.RequestPluginMediaChange{
+		From:     relaycommon.RequestPluginMediaForm{Mime: item.mime, Bytes: entry.fromBytes},
+		To:       relaycommon.RequestPluginMediaForm{Mime: entry.mime, Bytes: len(entry.encoded)},
+		Lossless: entry.lossless,
+	}, nil
+}
 
 type imageReencodePool struct {
 	slots  *semaphore.Weighted
@@ -82,23 +213,39 @@ func (m inlineMedia) dimensions() (int, int) {
 	return config.Width, config.Height
 }
 
-// scanMedia finds the inline media of a JSON body and returns the body with
-// each media string replaced by "[media:N]", the view a stage hook reads.
+// mediaSpan 是一处媒体字符串在正文里的字节区间，视图用占位符替换的就是它。
+type mediaSpan struct {
+	start int
+	end   int
+}
+
+// scanMedia 找出 JSON 正文里的内联媒体，返回把每处媒体字符串换成 "[media:N]"
+// 的视图，也就是阶段钩子读到的正文。遍历只记下媒体字符串的位置，视图是正文的一
+// 次整段复制再替换这些区间，比逐个 JSON 记号重建整包便宜得多。
 func scanMedia(body []byte) ([]byte, []inlineMedia) {
 	if !bytes.Contains(body, []byte("base64")) && !bytes.Contains(body, []byte("nlineData")) && !bytes.Contains(body, []byte("nline_data")) && !bytes.Contains(body, []byte("input_audio")) {
 		return body, nil
 	}
-	var view bytes.Buffer
-	view.Grow(len(body))
+	var spans []mediaSpan
 	var media []inlineMedia
-	walkMedia(gjson.ParseBytes(body), "", "", &view, &media)
+	walkMedia(gjson.ParseBytes(body), "", "", &spans, &media)
 	if len(media) == 0 {
 		return body, nil
 	}
-	return view.Bytes(), media
+	view := make([]byte, 0, len(body))
+	prev := 0
+	for index, span := range spans {
+		view = append(view, body[prev:span.start]...)
+		view = append(view, `"[media:`...)
+		view = strconv.AppendInt(view, int64(index), 10)
+		view = append(view, ']', '"')
+		prev = span.end
+	}
+	view = append(view, body[prev:]...)
+	return view, media
 }
 
-func walkMedia(value gjson.Result, pointer, key string, view *bytes.Buffer, media *[]inlineMedia) {
+func walkMedia(value gjson.Result, pointer, key string, spans *[]mediaSpan, media *[]inlineMedia) {
 	switch {
 	case value.IsObject():
 		mimeMember := ""
@@ -113,33 +260,24 @@ func walkMedia(value gjson.Result, pointer, key string, view *bytes.Buffer, medi
 		} else if key == "input_audio" && value.Get("format").Type == gjson.String {
 			mimeMember = "format"
 		}
-		view.WriteByte('{')
-		first := true
 		own := len(*media)
 		filename := ""
 		value.ForEach(func(name, member gjson.Result) bool {
-			if !first {
-				view.WriteByte(',')
-			}
-			first = false
-			view.WriteString(name.Raw)
-			view.WriteByte(':')
 			memberPointer := pointer + "/" + escapePointer(name.String())
 			if mimeMember != "" && name.String() == "data" && member.Type == gjson.String {
 				item := inlineMedia{path: memberPointer, mimePath: pointer + "/" + mimeMember, mime: value.Get(mimeMember).Str, data: member.Str}
 				if mimeMember == "format" {
 					item.mimePath, item.mime, item.audio = "", "audio/"+strings.ToLower(item.mime), true
 				}
-				writePlaceholder(view, media, item)
+				addMedia(spans, media, item, member)
 				return true
 			}
 			if name.String() == "filename" && member.Type == gjson.String {
 				filename = member.Str
 			}
-			walkMedia(member, memberPointer, name.String(), view, media)
+			walkMedia(member, memberPointer, name.String(), spans, media)
 			return true
 		})
-		view.WriteByte('}')
 		// A file's name is a sibling of its data URL.
 		for index := own; filename != "" && index < len(*media); index++ {
 			if item := &(*media)[index]; strings.LastIndexByte(item.path, '/') == len(pointer) && strings.HasPrefix(item.path, pointer) {
@@ -147,31 +285,23 @@ func walkMedia(value gjson.Result, pointer, key string, view *bytes.Buffer, medi
 			}
 		}
 	case value.IsArray():
-		view.WriteByte('[')
 		index := 0
 		value.ForEach(func(_, item gjson.Result) bool {
-			if index > 0 {
-				view.WriteByte(',')
-			}
-			walkMedia(item, fmt.Sprintf("%s/%d", pointer, index), "", view, media)
+			walkMedia(item, pointer+"/"+strconv.Itoa(index), "", spans, media)
 			index++
 			return true
 		})
-		view.WriteByte(']')
 	case value.Type == gjson.String:
 		if header, data, found := strings.Cut(value.Str, ","); found && strings.HasPrefix(header, "data:") && strings.HasSuffix(header, ";base64") {
 			mime, _, _ := strings.Cut(strings.TrimPrefix(header, "data:"), ";")
-			writePlaceholder(view, media, inlineMedia{path: pointer, mime: mime, data: data})
-			return
+			addMedia(spans, media, inlineMedia{path: pointer, mime: mime, data: data}, value)
 		}
-		view.WriteString(value.Raw)
-	default:
-		view.WriteString(value.Raw)
 	}
 }
 
-func writePlaceholder(view *bytes.Buffer, media *[]inlineMedia, item inlineMedia) {
-	fmt.Fprintf(view, `"[media:%d]"`, len(*media))
+// addMedia 记下一处媒体字符串（raw 是它在正文里的原文），视图那个位置换成占位符。
+func addMedia(spans *[]mediaSpan, media *[]inlineMedia, item inlineMedia, raw gjson.Result) {
+	*spans = append(*spans, mediaSpan{start: raw.Index, end: raw.Index + len(raw.Raw)})
 	*media = append(*media, item)
 }
 
@@ -232,6 +362,11 @@ func (p *imageReencodePool) reencode(ctx context.Context, media []inlineMedia, e
 // record; none when the new bytes are not smaller or the image is an
 // animated GIF or over the limits.
 func reencodeMedia(ctx context.Context, item inlineMedia, effect requestpatch.Effect) ([]requestpatch.Operation, *relaycommon.RequestPluginMediaChange, error) {
+	cache := processImageEncodeCache()
+	key := reencodeKey(item, effect)
+	if entry, ok := cache.get(key); ok {
+		return reencodeEffect(item, entry)
+	}
 	raw, err := base64.StdEncoding.DecodeString(item.data)
 	if err != nil {
 		return nil, nil, fmt.Errorf("media %s is not valid base64", item.path)
@@ -303,31 +438,19 @@ func reencodeMedia(ctx context.Context, item inlineMedia, effect requestpatch.Ef
 		return nil, nil, fmt.Errorf("media %s cannot be encoded as %s", item.path, target)
 	}
 	if encoded.Len() >= len(raw) {
+		// 图片保持原样；同一张图再来一次时也能省掉编码器。
+		cache.put(imageEncodeEntry{key: key, mime: "image/" + target, fromBytes: len(raw), lossless: target != "jpeg"})
 		return nil, nil, nil
 	}
-
-	mime := "image/" + target
-	payload := base64.StdEncoding.EncodeToString(encoded.Bytes())
-	if item.mimePath == "" {
-		payload = "data:" + mime + ";base64," + payload
+	entry := imageEncodeEntry{
+		key:       key,
+		encoded:   bytes.Clone(encoded.Bytes()),
+		mime:      "image/" + target,
+		fromBytes: len(raw),
+		lossless:  target != "jpeg",
 	}
-	value, err := common.Marshal(payload)
-	if err != nil {
-		return nil, nil, err
-	}
-	ops := []requestpatch.Operation{{Op: "replace", Path: item.path, Value: value}}
-	if item.mimePath != "" {
-		mimeValue, err := common.Marshal(mime)
-		if err != nil {
-			return nil, nil, err
-		}
-		ops = append(ops, requestpatch.Operation{Op: "replace", Path: item.mimePath, Value: mimeValue})
-	}
-	return ops, &relaycommon.RequestPluginMediaChange{
-		From:     relaycommon.RequestPluginMediaForm{Mime: item.mime, Bytes: len(raw)},
-		To:       relaycommon.RequestPluginMediaForm{Mime: mime, Bytes: encoded.Len()},
-		Lossless: target != "jpeg",
-	}, nil
+	cache.put(entry)
+	return reencodeEffect(item, entry)
 }
 
 // webpFrameSize reads the size of a WebP image's frame from the header of
