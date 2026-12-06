@@ -135,6 +135,9 @@ export const WAF_NUMBER_RANGES = {
   'auto_ban.window_seconds': { min: 10, max: 86_400 },
   'auto_ban.duration_seconds': { min: 60, max: 604_800 },
   body_limit_kb: { min: 1, max: 1_024 },
+  'capture_body.max_kb': { min: 1, max: 65_536 },
+  'capture_body.max_total_mb': { min: 64, max: 102_400 },
+  'capture_body.retention_days': { min: 1, max: 90 },
   retention_days: { min: 1, max: 90 },
   max_records: { min: 1_000, max: 1_000_000 },
 } as const
@@ -159,6 +162,15 @@ export function clampWafNumber(key: WAFNumberKey, value: number): number {
 export function isWafNumbersValid(settings: WAFSettings): boolean {
   return (
     isWafNumberInRange('body_limit_kb', settings.body_limit_kb) &&
+    isWafNumberInRange('capture_body.max_kb', settings.capture_body.max_kb) &&
+    isWafNumberInRange(
+      'capture_body.max_total_mb',
+      settings.capture_body.max_total_mb
+    ) &&
+    isWafNumberInRange(
+      'capture_body.retention_days',
+      settings.capture_body.retention_days
+    ) &&
     isWafNumberInRange('rate_limit.count', settings.rate_limit.count) &&
     isWafNumberInRange(
       'rate_limit.window_seconds',
@@ -326,6 +338,21 @@ export function toWafPayload(settings: WAFSettings): WAFSettings {
     body_exclude_paths: cleanWafLines(settings.body_exclude_paths),
     inspect_body: settings.inspect_body,
     body_limit_kb: clampWafNumber('body_limit_kb', settings.body_limit_kb),
+    capture_body: {
+      enabled: settings.capture_body.enabled,
+      max_kb: clampWafNumber(
+        'capture_body.max_kb',
+        settings.capture_body.max_kb
+      ),
+      max_total_mb: clampWafNumber(
+        'capture_body.max_total_mb',
+        settings.capture_body.max_total_mb
+      ),
+      retention_days: clampWafNumber(
+        'capture_body.retention_days',
+        settings.capture_body.retention_days
+      ),
+    },
     rate_limit: {
       enabled: settings.rules.rate_limit,
       count: clampWafNumber('rate_limit.count', settings.rate_limit.count),
@@ -389,6 +416,12 @@ export function toWafSettings(overview: WAFOverview): WAFSettings {
     body_exclude_paths: [...(overview.body_exclude_paths ?? [])],
     inspect_body: Boolean(overview.inspect_body),
     body_limit_kb: overview.body_limit_kb ?? 64,
+    capture_body: {
+      enabled: Boolean(overview.capture_body?.enabled),
+      max_kb: overview.capture_body?.max_kb ?? 8_192,
+      max_total_mb: overview.capture_body?.max_total_mb ?? 1_024,
+      retention_days: overview.capture_body?.retention_days ?? 7,
+    },
     rate_limit: {
       enabled: overview.rate_limit?.enabled ?? defaultRateLimit.enabled,
       count: overview.rate_limit?.count ?? defaultRateLimit.count,

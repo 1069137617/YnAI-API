@@ -21,6 +21,7 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +62,66 @@ func serveWAFRequest(t *testing.T, method, target, remoteAddr, userAgent string)
 	recorder := httptest.NewRecorder()
 	engine.ServeHTTP(recorder, request)
 	return recorder
+}
+
+// serveWAFBodyRequest 用真实 gin 引擎跑一次带正文的请求，返回响应记录器。
+func serveWAFBodyRequest(t *testing.T, method, target, body, remoteAddr, userAgent string) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.Use(WAF())
+	engine.Handle(method, target, func(c *gin.Context) {
+		c.String(http.StatusCreated, "ok")
+	})
+	request := httptest.NewRequest(method, target, strings.NewReader(body))
+	request.RemoteAddr = remoteAddr
+	request.Header.Set("User-Agent", userAgent)
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, request)
+	return recorder
+}
+
+// 拦截模式下的控制面 POST 要采集正文并写进记录；仅记录模式不采集。
+func TestWAFBlockCapturesControlPlaneBody(t *testing.T) {
+	previousCapture := wafBodyCapture
+	captured := &waf.CapturedBody{File: "1764000000000000000-0001.body", Bytes: 12, Truncated: false}
+	var calls int
+	wafBodyCapture = func(_ http.ResponseWriter, _ *http.Request) *waf.CapturedBody {
+		calls++
+		return captured
+	}
+	t.Cleanup(func() { wafBodyCapture = previousCapture })
+
+	_, recorded := wafTestRuntime(t, waf.Config{
+		Enabled: true,
+		Mode:    waf.ModeBlock,
+	})
+
+	recorder := serveWAFBodyRequest(t, http.MethodPost, "/api/user/manage", `{"name":"x"}`, "203.0.113.44:5555", "sqlmap/1.7")
+
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.Equal(t, 1, calls, "拦截时采集一次")
+	require.Len(t, *recorded, 1)
+	record := (*recorded)[0]
+	assert.Equal(t, captured.File, record.BodyFile)
+	assert.Equal(t, captured.Bytes, record.BodyBytes)
+	assert.False(t, record.BodyTruncated)
+
+	wafBodyCapture = func(_ http.ResponseWriter, _ *http.Request) *waf.CapturedBody {
+		calls++
+		return captured
+	}
+	_, recorded = wafTestRuntime(t, waf.Config{
+		Enabled: true,
+		Mode:    waf.ModeMonitor,
+	})
+	recorder = serveWAFBodyRequest(t, http.MethodPost, "/api/user/manage", `{"name":"x"}`, "203.0.113.45:5555", "sqlmap/1.7")
+
+	require.Equal(t, http.StatusCreated, recorder.Code)
+	assert.Equal(t, 1, calls, "仅记录模式不采集")
+	require.Len(t, *recorded, 1)
+	assert.Empty(t, (*recorded)[0].BodyFile)
 }
 
 // 仅记录模式下请求照常放行，落库的必须是真实响应码，规则判决码另存 waf_status。

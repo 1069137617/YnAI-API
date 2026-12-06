@@ -71,6 +71,14 @@ type wafAutoBanConfig struct {
 	DurationSeconds int  `json:"duration_seconds"`
 }
 
+// wafCaptureConfig 是拦截正文采集配置：把被拦下的控制面请求正文完整落盘。
+type wafCaptureConfig struct {
+	Enabled       bool `json:"enabled"`
+	MaxKB         int  `json:"max_kb"`
+	MaxTotalMB    int  `json:"max_total_mb"`
+	RetentionDays int  `json:"retention_days"`
+}
+
 // wafSettingsRequest 是全量替换式的保存请求；前端每次都提交完整配置。
 type wafSettingsRequest struct {
 	Enabled          bool                 `json:"enabled"`
@@ -82,6 +90,7 @@ type wafSettingsRequest struct {
 	BodyExcludePaths []string             `json:"body_exclude_paths"`
 	InspectBody      bool                 `json:"inspect_body"`
 	BodyLimitKB      int                  `json:"body_limit_kb"`
+	CaptureBody      wafCaptureConfig     `json:"capture_body"`
 	RateLimit        wafRateLimitConfig   `json:"rate_limit"`
 	ConcurrencyLimit wafConcurrencyConfig `json:"concurrency_limit"`
 	AutoBan          wafAutoBanConfig     `json:"auto_ban"`
@@ -112,6 +121,7 @@ type wafOverviewResponse struct {
 	BodyExcludePaths []string             `json:"body_exclude_paths"`
 	InspectBody      bool                 `json:"inspect_body"`
 	BodyLimitKB      int                  `json:"body_limit_kb"`
+	CaptureBody      wafCaptureConfig     `json:"capture_body"`
 	RateLimit        wafRateLimitConfig   `json:"rate_limit"`
 	ConcurrencyLimit wafConcurrencyConfig `json:"concurrency_limit"`
 	AutoBan          wafAutoBanConfig     `json:"auto_ban"`
@@ -269,6 +279,37 @@ func ClearWAFRecords(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"deleted": deleted}})
 }
 
+// GetWAFRecordBody 返回一条拦截记录对应的完整正文文件。只有被拦截的控制面
+// 请求才会采集，没有采集的记录返回 404；download=1 时按附件下发。
+func GetWAFRecordBody(c *gin.Context) {
+	id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || id <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid record id"})
+		return
+	}
+	record, err := model.GetWAFHit(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "record not found"})
+		return
+	}
+	if record.BodyFile == "" {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "request body was not captured"})
+		return
+	}
+	data, err := waf.ReadCapturedBody(record.BodyFile)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "captured body file is missing"})
+		return
+	}
+	disposition := "inline"
+	if strings.TrimSpace(c.Query("download")) == "1" {
+		disposition = "attachment"
+	}
+	c.Header("Content-Disposition", disposition+`; filename="waf-body-`+strconv.FormatInt(id, 10)+`.body"`)
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", data)
+}
+
 func buildWAFOverview(c *gin.Context, setting waf_setting.WAFSetting, stats model.WAFHitStats, total, oldest int64) wafOverviewResponse {
 	rules := wafRuleToggles{
 		SQLInjection:     setting.RuleSQLInjection,
@@ -299,6 +340,12 @@ func buildWAFOverview(c *gin.Context, setting waf_setting.WAFSetting, stats mode
 		BodyExcludePaths: splitWAFList(setting.BodyExcludePaths),
 		InspectBody:      setting.InspectBody,
 		BodyLimitKB:      setting.BodyLimitKB,
+		CaptureBody: wafCaptureConfig{
+			Enabled:       setting.CaptureBodyEnabled,
+			MaxKB:         setting.CaptureBodyMaxKB,
+			MaxTotalMB:    setting.CaptureBodyMaxTotalMB,
+			RetentionDays: setting.CaptureBodyRetentionDays,
+		},
 		RateLimit:        wafRateLimitConfig{Enabled: setting.RuleRateLimit, Count: setting.RateLimitCount, WindowSeconds: setting.RateLimitWindowSeconds},
 		ConcurrencyLimit: wafConcurrencyConfig{Enabled: setting.RuleConcurrencyLimit, Count: setting.ConcurrencyLimit},
 		AutoBan: wafAutoBanConfig{
@@ -338,6 +385,15 @@ func buildWAFOptionValues(request wafSettingsRequest) (map[string]string, error)
 	if request.BodyLimitKB < 1 || request.BodyLimitKB > 1024 {
 		return nil, errWAF("body scan limit must be between 1 and 1024 KB")
 	}
+	if request.CaptureBody.MaxKB < 1 || request.CaptureBody.MaxKB > 64*1024 {
+		return nil, errWAF("captured body limit must be between 1 and 65536 KB")
+	}
+	if request.CaptureBody.MaxTotalMB < 64 || request.CaptureBody.MaxTotalMB > 100*1024 {
+		return nil, errWAF("captured body storage limit must be between 64 and 102400 MB")
+	}
+	if request.CaptureBody.RetentionDays < 1 || request.CaptureBody.RetentionDays > 90 {
+		return nil, errWAF("captured body retention must be between 1 and 90 days")
+	}
 	if request.RateLimit.Count < 1 || request.RateLimit.Count > 100000 {
 		return nil, errWAF("rate limit count must be between 1 and 100000")
 	}
@@ -375,33 +431,37 @@ func buildWAFOptionValues(request wafSettingsRequest) (map[string]string, error)
 	ruleRateLimit := request.Rules.RateLimit || request.RateLimit.Enabled
 	ruleConcurrencyLimit := request.Rules.ConcurrencyLimit || request.ConcurrencyLimit.Enabled
 	values := map[string]string{
-		wafOptionPrefix + "enabled":                   strconv.FormatBool(request.Enabled),
-		wafOptionPrefix + "mode":                      request.Mode,
-		wafOptionPrefix + "rule_sql_injection":        strconv.FormatBool(request.Rules.SQLInjection),
-		wafOptionPrefix + "rule_xss":                  strconv.FormatBool(request.Rules.XSS),
-		wafOptionPrefix + "rule_path_traversal":       strconv.FormatBool(request.Rules.PathTraversal),
-		wafOptionPrefix + "rule_command_injection":    strconv.FormatBool(request.Rules.CommandInjection),
-		wafOptionPrefix + "rule_scanner_ua":           strconv.FormatBool(request.Rules.ScannerUserAgent),
-		wafOptionPrefix + "rule_probe_path":           strconv.FormatBool(request.Rules.ProbePath),
-		wafOptionPrefix + "rule_rate_limit":           strconv.FormatBool(ruleRateLimit),
-		wafOptionPrefix + "rule_concurrency_limit":    strconv.FormatBool(ruleConcurrencyLimit),
-		wafOptionPrefix + "rule_ip_blacklist":         strconv.FormatBool(request.Rules.IPBlacklist),
-		wafOptionPrefix + "ip_blacklist":              strings.Join(ipBlacklist, "\n"),
-		wafOptionPrefix + "ip_whitelist":              strings.Join(ipWhitelist, "\n"),
-		wafOptionPrefix + "exclude_paths":             strings.Join(excludePaths, "\n"),
-		wafOptionPrefix + "body_exclude_paths":        strings.Join(bodyExcludePaths, "\n"),
-		wafOptionPrefix + "inspect_body":              strconv.FormatBool(request.InspectBody),
-		wafOptionPrefix + "body_limit_kb":             strconv.Itoa(request.BodyLimitKB),
-		wafOptionPrefix + "rate_limit_count":          strconv.Itoa(request.RateLimit.Count),
-		wafOptionPrefix + "rate_limit_window_seconds": strconv.Itoa(request.RateLimit.WindowSeconds),
-		wafOptionPrefix + "concurrency_limit":         strconv.Itoa(request.ConcurrencyLimit.Count),
-		wafOptionPrefix + "auto_ban_enabled":          strconv.FormatBool(request.AutoBan.Enabled),
-		wafOptionPrefix + "auto_ban_threshold":        strconv.Itoa(request.AutoBan.Threshold),
-		wafOptionPrefix + "auto_ban_window_seconds":   strconv.Itoa(request.AutoBan.WindowSeconds),
-		wafOptionPrefix + "auto_ban_duration_seconds": strconv.Itoa(request.AutoBan.DurationSeconds),
-		wafOptionPrefix + "custom_rules":              string(customRulesJSON),
-		wafOptionPrefix + "retention_days":            strconv.Itoa(request.RetentionDays),
-		wafOptionPrefix + "max_records":               strconv.Itoa(request.MaxRecords),
+		wafOptionPrefix + "enabled":                     strconv.FormatBool(request.Enabled),
+		wafOptionPrefix + "mode":                        request.Mode,
+		wafOptionPrefix + "rule_sql_injection":          strconv.FormatBool(request.Rules.SQLInjection),
+		wafOptionPrefix + "rule_xss":                    strconv.FormatBool(request.Rules.XSS),
+		wafOptionPrefix + "rule_path_traversal":         strconv.FormatBool(request.Rules.PathTraversal),
+		wafOptionPrefix + "rule_command_injection":      strconv.FormatBool(request.Rules.CommandInjection),
+		wafOptionPrefix + "rule_scanner_ua":             strconv.FormatBool(request.Rules.ScannerUserAgent),
+		wafOptionPrefix + "rule_probe_path":             strconv.FormatBool(request.Rules.ProbePath),
+		wafOptionPrefix + "rule_rate_limit":             strconv.FormatBool(ruleRateLimit),
+		wafOptionPrefix + "rule_concurrency_limit":      strconv.FormatBool(ruleConcurrencyLimit),
+		wafOptionPrefix + "rule_ip_blacklist":           strconv.FormatBool(request.Rules.IPBlacklist),
+		wafOptionPrefix + "ip_blacklist":                strings.Join(ipBlacklist, "\n"),
+		wafOptionPrefix + "ip_whitelist":                strings.Join(ipWhitelist, "\n"),
+		wafOptionPrefix + "exclude_paths":               strings.Join(excludePaths, "\n"),
+		wafOptionPrefix + "body_exclude_paths":          strings.Join(bodyExcludePaths, "\n"),
+		wafOptionPrefix + "inspect_body":                strconv.FormatBool(request.InspectBody),
+		wafOptionPrefix + "body_limit_kb":               strconv.Itoa(request.BodyLimitKB),
+		wafOptionPrefix + "capture_body_enabled":        strconv.FormatBool(request.CaptureBody.Enabled),
+		wafOptionPrefix + "capture_body_max_kb":         strconv.Itoa(request.CaptureBody.MaxKB),
+		wafOptionPrefix + "capture_body_max_total_mb":   strconv.Itoa(request.CaptureBody.MaxTotalMB),
+		wafOptionPrefix + "capture_body_retention_days": strconv.Itoa(request.CaptureBody.RetentionDays),
+		wafOptionPrefix + "rate_limit_count":            strconv.Itoa(request.RateLimit.Count),
+		wafOptionPrefix + "rate_limit_window_seconds":   strconv.Itoa(request.RateLimit.WindowSeconds),
+		wafOptionPrefix + "concurrency_limit":           strconv.Itoa(request.ConcurrencyLimit.Count),
+		wafOptionPrefix + "auto_ban_enabled":            strconv.FormatBool(request.AutoBan.Enabled),
+		wafOptionPrefix + "auto_ban_threshold":          strconv.Itoa(request.AutoBan.Threshold),
+		wafOptionPrefix + "auto_ban_window_seconds":     strconv.Itoa(request.AutoBan.WindowSeconds),
+		wafOptionPrefix + "auto_ban_duration_seconds":   strconv.Itoa(request.AutoBan.DurationSeconds),
+		wafOptionPrefix + "custom_rules":                string(customRulesJSON),
+		wafOptionPrefix + "retention_days":              strconv.Itoa(request.RetentionDays),
+		wafOptionPrefix + "max_records":                 strconv.Itoa(request.MaxRecords),
 	}
 	return values, nil
 }

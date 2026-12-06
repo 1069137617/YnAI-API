@@ -16,12 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
-import { formatTimestampToDate } from '@/lib/format'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatBytes, formatTimestampToDate } from '@/lib/format'
 
+import { fetchWafRecordBody } from '../api'
 import type { WAFRecord } from '../types'
 
 type WAFRecordDetailDialogProps = {
@@ -48,9 +52,43 @@ function WAFDetailField(props: WAFDetailFieldProps) {
 
 /** 单条拦截记录：请求信息、请求体片段与触发规则。 */
 export function WAFRecordDetailDialog(props: WAFRecordDetailDialogProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const [fullBody, setFullBody] = useState<string | null>(null)
+  const [bodyLoading, setBodyLoading] = useState(false)
+  const [bodyError, setBodyError] = useState(false)
   const record = props.record
+
+  // 换一条记录时丢掉上一条的正文，避免串记录。
+  useEffect(() => {
+    setFullBody(null)
+    setBodyError(false)
+    setBodyLoading(false)
+  }, [record?.id])
+
   if (!record) return null
+
+  const loadFullBody = async (download: boolean) => {
+    setBodyLoading(true)
+    setBodyError(false)
+    try {
+      const blob = await fetchWafRecordBody(record.id, download)
+      if (download) {
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = `waf-body-${record.id}.body`
+        anchor.click()
+        URL.revokeObjectURL(url)
+        return
+      }
+      setFullBody(await blob.text())
+    } catch {
+      setBodyError(true)
+    } finally {
+      setBodyLoading(false)
+    }
+  }
 
   return (
     <Dialog
@@ -76,7 +114,7 @@ export function WAFRecordDetailDialog(props: WAFRecordDetailDialogProps) {
           <dt className='text-muted-foreground text-xs'>{t('Request body')}</dt>
           <dd>
             {record.body ? (
-              <pre className='bg-muted/60 max-h-64 overflow-auto rounded-md p-2 font-mono text-[11px] whitespace-pre-wrap break-all'>
+              <pre className='bg-muted/60 max-h-64 overflow-auto rounded-md p-2 font-mono text-[11px] break-all whitespace-pre-wrap'>
                 {record.body}
               </pre>
             ) : (
@@ -86,6 +124,49 @@ export function WAFRecordDetailDialog(props: WAFRecordDetailDialogProps) {
             )}
           </dd>
         </div>
+        {record.body_file ? (
+          <div className='grid gap-1'>
+            <dt className='text-muted-foreground text-xs'>
+              {t('Captured body file')}
+            </dt>
+            <dd className='space-y-2'>
+              <div className='flex flex-wrap items-center gap-2 font-mono text-xs'>
+                <span>{formatBytes(record.body_bytes, locale)}</span>
+                {record.body_truncated ? (
+                  <Badge variant='outline'>{t('Truncated at the limit')}</Badge>
+                ) : null}
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={bodyLoading}
+                  onClick={() => void loadFullBody(false)}
+                >
+                  {t('View full body')}
+                </Button>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={bodyLoading}
+                  onClick={() => void loadFullBody(true)}
+                >
+                  {t('Download')}
+                </Button>
+              </div>
+              {bodyError ? (
+                <p role='alert' className='text-destructive text-xs'>
+                  {t('The captured body file could not be read.')}
+                </p>
+              ) : null}
+              {fullBody === null ? null : (
+                <pre className='bg-muted/60 max-h-96 overflow-auto rounded-md p-2 font-mono text-[11px] break-all whitespace-pre-wrap'>
+                  {fullBody}
+                </pre>
+              )}
+            </dd>
+          </div>
+        ) : null}
         <WAFDetailField label={t('Rule')}>
           {`${record.rule_name || '-'} (${record.rule_id || '-'})`}
         </WAFDetailField>

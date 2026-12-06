@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/pkg/waf"
 	"github.com/QuantumNous/new-api/setting/waf_setting"
 	"gorm.io/gorm"
 )
@@ -45,11 +46,16 @@ type WAFHit struct {
 	Path      string `json:"path" gorm:"type:varchar(512)"`
 	Query     string `json:"query" gorm:"type:text"`
 	Body      string `json:"body" gorm:"type:text"`
-	RuleId    string `json:"rule_id" gorm:"type:varchar(64);index"`
-	RuleName  string `json:"rule_name" gorm:"type:varchar(128)"`
-	Category  string `json:"category" gorm:"type:varchar(32)"`
-	Action    string `json:"action" gorm:"type:varchar(16);index"`
-	Severity  string `json:"severity" gorm:"type:varchar(16)"`
+	// BodyFile 是被拦截控制面请求的完整正文文件名（相对日志目录下的
+	// waf-bodies），Body 字段仍是打码后的前 2KB 片段。
+	BodyFile      string `json:"body_file" gorm:"type:varchar(191);not null;default:''"`
+	BodyBytes     int    `json:"body_bytes" gorm:"not null;default:0"`
+	BodyTruncated bool   `json:"body_truncated" gorm:"not null;default:false"`
+	RuleId        string `json:"rule_id" gorm:"type:varchar(64);index"`
+	RuleName      string `json:"rule_name" gorm:"type:varchar(128)"`
+	Category      string `json:"category" gorm:"type:varchar(32)"`
+	Action        string `json:"action" gorm:"type:varchar(16);index"`
+	Severity      string `json:"severity" gorm:"type:varchar(16)"`
 	// Status 是这次请求真实返回给客户端的状态码：仅记录模式下请求照常放行，
 	// 因此它是业务处理后的真实响应码；拦截模式下等于 WafStatus。
 	Status int `json:"status"`
@@ -178,6 +184,8 @@ func CleanupWAFHits() {
 		common.SysError(common.LogText("failed to clean expired WAF hits: %s", err.Error()))
 		return
 	}
+	// 正文文件按自己的保留期与容量上限清理，和记录条数分开计算。
+	waf.PruneCapturedBodies(waf.CurrentCaptureConfig())
 	maxRecords := setting.MaxRecords
 	if maxRecords < 1000 {
 		maxRecords = 1000
@@ -326,7 +334,7 @@ func WAFHitStorage() (int64, int64) {
 	return total, oldest
 }
 
-// DeleteAllWAFHits 清空拦截记录，返回删除条数。
+// DeleteAllWAFHits 清空拦截记录与它们的正文文件，返回删除条数。
 func DeleteAllWAFHits() (int64, error) {
 	var total int64
 	if err := DB.Model(&WAFHit{}).Count(&total).Error; err != nil {
@@ -336,5 +344,17 @@ func DeleteAllWAFHits() (int64, error) {
 		return 0, nil
 	}
 	err := DB.Session(&gorm.Session{AllowGlobalUpdate: true}).Where("1 = 1").Delete(&WAFHit{}).Error
+	if err == nil {
+		waf.ClearCapturedBodies()
+	}
 	return total, err
+}
+
+// GetWAFHit 按 id 取单条记录，用于正文文件下载。
+func GetWAFHit(id int64) (*WAFHit, error) {
+	var hit WAFHit
+	if err := DB.Where("id = ?", id).First(&hit).Error; err != nil {
+		return nil, err
+	}
+	return &hit, nil
 }

@@ -98,6 +98,14 @@ export type WAFAutoBan = {
   duration_seconds: number
 }
 
+/** 被拦截正文的落盘配置；中继正文永远不采集。 */
+export type WAFCaptureBody = {
+  enabled: boolean
+  max_kb: number
+  max_total_mb: number
+  retention_days: number
+}
+
 /** PUT /api/waf/settings 接收的完整配置对象。 */
 export type WAFSettings = {
   enabled: boolean
@@ -109,6 +117,7 @@ export type WAFSettings = {
   body_exclude_paths: string[]
   inspect_body: boolean
   body_limit_kb: number
+  capture_body: WAFCaptureBody
   rate_limit: WAFRateLimit
   concurrency_limit: WAFConcurrencyLimit
   auto_ban: WAFAutoBan
@@ -162,6 +171,12 @@ export type WAFRecord = {
   path: string
   query: string
   body: string
+  /** 完整正文落盘后的文件名；空字符串表示这次没有采集。 */
+  body_file: string
+  /** 落盘字节数。 */
+  body_bytes: number
+  /** 是否因超过上限或读取超时而截断。 */
+  body_truncated: boolean
   rule_id: string
   rule_name: string
   category: string

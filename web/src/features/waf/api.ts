@@ -151,6 +151,19 @@ export async function clearWafRecords(): Promise<number> {
   return data?.deleted ?? 0
 }
 
+/** 拉取一条记录落盘的完整正文；没有采集时后端返回 404。 */
+export async function fetchWafRecordBody(
+  id: number,
+  download = false
+): Promise<Blob> {
+  const response = await api.get<Blob>(`/api/waf/records/${id}/body`, {
+    params: download ? { download: 1 } : undefined,
+    responseType: 'blob',
+    skipErrorHandler: true,
+  })
+  return response.data
+}
+
 /** 人机校验配置与统计查询键，保存成功后直接用返回值覆盖缓存。 */
 export const WAF_HUMAN_CHECK_QUERY_KEY = ['waf', 'human-check'] as const
 

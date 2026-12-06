@@ -169,6 +169,76 @@ export function WAFAdvancedCard(props: WAFAdvancedCardProps) {
           />
         </div>
 
+        <div className='grid gap-4 sm:grid-cols-2'>
+          <div className='space-y-1.5'>
+            <div className='flex items-center justify-between gap-3'>
+              <Label htmlFor='waf-capture-body'>
+                {t('Capture blocked request bodies')}
+              </Label>
+              <Switch
+                id='waf-capture-body'
+                checked={props.draft.capture_body.enabled}
+                disabled={props.saving}
+                onCheckedChange={(checked) =>
+                  props.onChange({
+                    capture_body: {
+                      ...props.draft.capture_body,
+                      enabled: checked,
+                    },
+                  })
+                }
+              />
+            </div>
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Bodies of blocked control-plane requests are saved to files on the server. Relay (/v1) bodies are never captured.'
+              )}
+            </p>
+          </div>
+          <WAFNumberField
+            id='waf-capture-max-kb'
+            label={t('Captured body limit (KB)')}
+            rangeKey='capture_body.max_kb'
+            value={props.draft.capture_body.max_kb}
+            disabled={props.saving || !props.draft.capture_body.enabled}
+            onChange={(value) =>
+              props.onChange({
+                capture_body: { ...props.draft.capture_body, max_kb: value },
+              })
+            }
+          />
+          <WAFNumberField
+            id='waf-capture-max-total-mb'
+            label={t('Captured body storage limit (MB)')}
+            rangeKey='capture_body.max_total_mb'
+            value={props.draft.capture_body.max_total_mb}
+            disabled={props.saving || !props.draft.capture_body.enabled}
+            onChange={(value) =>
+              props.onChange({
+                capture_body: {
+                  ...props.draft.capture_body,
+                  max_total_mb: value,
+                },
+              })
+            }
+          />
+          <WAFNumberField
+            id='waf-capture-retention-days'
+            label={t('Captured body retention (days)')}
+            rangeKey='capture_body.retention_days'
+            value={props.draft.capture_body.retention_days}
+            disabled={props.saving || !props.draft.capture_body.enabled}
+            onChange={(value) =>
+              props.onChange({
+                capture_body: {
+                  ...props.draft.capture_body,
+                  retention_days: value,
+                },
+              })
+            }
+          />
+        </div>
+
         <div className='flex flex-wrap items-center justify-end gap-3'>
           {props.valid ? null : (
             <p role='alert' className='text-destructive text-xs'>

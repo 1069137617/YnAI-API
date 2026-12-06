@@ -55,6 +55,12 @@ function settings(overrides: Partial<WAFSettings> = {}): WAFSettings {
     body_exclude_paths: [],
     inspect_body: true,
     body_limit_kb: 64,
+    capture_body: {
+      enabled: true,
+      max_kb: 8_192,
+      max_total_mb: 1_024,
+      retention_days: 7,
+    },
     rate_limit: { enabled: true, count: 600, window_seconds: 60 },
     concurrency_limit: { enabled: false, count: 16 },
     auto_ban: {
@@ -211,6 +217,38 @@ describe('settings normalization', () => {
             threshold: 20,
             window_seconds: 5,
             duration_seconds: 3_600,
+          },
+        })
+      )
+    ).toBe(false)
+  })
+
+  test('captured body limits are clamped and validated before saving', () => {
+    const payload = toWafPayload(
+      settings({
+        capture_body: {
+          enabled: true,
+          max_kb: 0,
+          max_total_mb: 0,
+          retention_days: 500,
+        },
+      })
+    )
+    expect(payload.capture_body).toEqual({
+      enabled: true,
+      max_kb: 1,
+      max_total_mb: 64,
+      retention_days: 90,
+    })
+    expect(isWafNumbersValid(settings())).toBe(true)
+    expect(
+      isWafNumbersValid(
+        settings({
+          capture_body: {
+            enabled: true,
+            max_kb: 8_192,
+            max_total_mb: 1_024,
+            retention_days: 0,
           },
         })
       )

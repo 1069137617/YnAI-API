@@ -26,6 +26,7 @@ import { WAF } from '..'
 import {
   clearWafBans,
   clearWafRecords,
+  fetchWafRecordBody,
   getWafHumanCheck,
   getWafOverview,
   getWafStats,
@@ -53,6 +54,7 @@ vi.mock('@/features/waf/api', () => ({
   clearWafBans: vi.fn(),
   getWafHumanCheck: vi.fn(),
   updateWafHumanCheck: vi.fn(),
+  fetchWafRecordBody: vi.fn(),
   WAF_OVERVIEW_QUERY_KEY: ['waf', 'overview'],
   WAF_STATS_QUERY_KEY: ['waf', 'stats'],
   WAF_RECORDS_QUERY_KEY: ['waf', 'records'],
@@ -81,6 +83,12 @@ const overview: WAFOverview = {
   body_exclude_paths: ['/v1/'],
   inspect_body: true,
   body_limit_kb: 64,
+  capture_body: {
+    enabled: true,
+    max_kb: 8_192,
+    max_total_mb: 1_024,
+    retention_days: 7,
+  },
   rate_limit: { enabled: true, count: 600, window_seconds: 60 },
   concurrency_limit: { enabled: false, count: 16 },
   auto_ban: {
@@ -120,6 +128,9 @@ const record: WAFRecord = {
   path: '/api/foo',
   query: 'a=1',
   body: '{"prompt":"union select"}',
+  body_file: '',
+  body_bytes: 0,
+  body_truncated: false,
   rule_id: 'sql_injection',
   rule_name: 'SQL Injection',
   category: 'sqli',
@@ -229,6 +240,12 @@ it('saves the complete configuration when the master switch is turned on', async
     body_exclude_paths: ['/v1/'],
     inspect_body: true,
     body_limit_kb: 64,
+    capture_body: {
+      enabled: true,
+      max_kb: 8_192,
+      max_total_mb: 1_024,
+      retention_days: 7,
+    },
     rate_limit: { enabled: true, count: 600, window_seconds: 60 },
     concurrency_limit: { enabled: false, count: 16 },
     custom_rules: overview.custom_rules,
@@ -310,6 +327,42 @@ it('marks the body as not captured when the record has no captured body', async 
 
   const dialog = await screen.findByRole('dialog')
   expect(within(dialog).getByText('Not captured')).toBeVisible()
+  client.clear()
+})
+
+it('loads the captured body file of a blocked request', async () => {
+  vi.mocked(listWafRecords).mockResolvedValue({
+    items: [
+      {
+        ...record,
+        id: 3,
+        body: '',
+        body_file: '1764000000000000000-0001.body',
+        body_bytes: 9_400,
+        body_truncated: true,
+      },
+    ],
+    total: 1,
+    page: 1,
+    page_size: 20,
+  })
+  vi.mocked(fetchWafRecordBody).mockResolvedValue({
+    text: async () => '{"prompt":"full body"}',
+  } as Blob)
+  const client = renderPage()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Details' }))
+
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('9.4 KB')).toBeVisible()
+  expect(within(dialog).getByText('Truncated at the limit')).toBeVisible()
+
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: 'View full body' })
+  )
+
+  await waitFor(() => expect(fetchWafRecordBody).toHaveBeenCalledWith(3, false))
+  expect(within(dialog).getByText('{"prompt":"full body"}')).toBeVisible()
   client.clear()
 })
 

@@ -41,6 +41,9 @@ var wafRuntimeProvider = waf.Current
 // wafHitEnqueue 是测试替换点；生产环境直接把命中记录投进异步批量写库队列。
 var wafHitEnqueue = model.EnqueueWAFHit
 
+// wafBodyCapture 是测试替换点；生产环境把被拦截的控制面正文完整落盘。
+var wafBodyCapture = waf.CaptureBody
+
 // WAF 是引擎级兜底中间件：它在路由注册前挂载，因此同时覆盖 /api 控制面、
 // /v1 中继和前端页面。总开关关闭时只做一次原子读取便放行。
 func WAF() gin.HandlerFunc {
@@ -126,14 +129,17 @@ func handleWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte) {
 				// 下游 panic 时由 gin 的 Recovery 统一回 500，这里按 500 记账。
 				status = http.StatusInternalServerError
 			}
-			recordWAFHit(c, hit, ip, bodyHead, status)
+			recordWAFHit(c, hit, ip, bodyHead, status, nil)
 			noteWAFAttack(hit, ip, c.Request.URL.Path)
 		}()
 		c.Next()
 		status = c.Writer.Status()
 		return
 	}
-	recordWAFHit(c, hit, ip, bodyHead, hit.Status)
+	// 拦截前先把正文读出来落盘：此刻客户端还没收到 403，正文仍在连接里，
+	// 采到的才是完整内容。采集失败只丢文件，不影响这次拦截。
+	captured := wafBodyCapture(c.Writer, c.Request)
+	recordWAFHit(c, hit, ip, bodyHead, hit.Status, captured)
 	noteWAFAttack(hit, ip, c.Request.URL.Path)
 	abortWAFRequest(c, hit)
 }
@@ -174,10 +180,11 @@ func abortWAFRequest(c *gin.Context, hit *waf.Hit) {
 }
 
 // recordWAFHit 落一条命中记录。status 是这次请求真实返回给客户端的状态码，
-// hit.Status 另存为 WafStatus，用来区分「规则判决」与「实际结果」。
-func recordWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte, status int) {
+// hit.Status 另存为 WafStatus，用来区分「规则判决」与「实际结果」。captured
+// 为 nil 表示这次没有采集正文文件。
+func recordWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte, status int, captured *waf.CapturedBody) {
 	request := c.Request
-	wafHitEnqueue(model.WAFHit{
+	record := model.WAFHit{
 		CreatedAt: time.Now().Unix(),
 		Ip:        ip,
 		Method:    request.Method,
@@ -195,7 +202,13 @@ func recordWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte, stat
 		RequestId: c.GetString(common.RequestIdKey),
 		Matched:   truncateWAFText(hit.Matched, 255),
 		Host:      truncateWAFText(request.Host, 255),
-	})
+	}
+	if captured != nil {
+		record.BodyFile = captured.File
+		record.BodyBytes = captured.Bytes
+		record.BodyTruncated = captured.Truncated
+	}
+	wafHitEnqueue(record)
 }
 
 // 命中记录里出现的敏感查询参数一律打码，绝不落明文凭据。
