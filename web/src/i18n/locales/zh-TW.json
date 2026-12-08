@@ -14,6 +14,7 @@
     "All rules": "全部規則",
     "Allow retry fallback outside the window": "允許在時段外作為重試兜底",
     "Already used": "已被使用",
+    "Auto IP ban": "自動封禁 IP",
     "Auto refresh every 10s": "每 10 秒自動重新整理",
     "Between {{min}} and {{max}}.": "範圍 {{min}} ~ {{max}}。",
     "Block": "攔截",

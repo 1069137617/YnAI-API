@@ -16,7 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { TFunction } from 'i18next'
 import { describe, expect, test } from 'vitest'
+
+import zh from '@/i18n/locales/zh.json'
 
 import {
   clampWafNumber,
@@ -31,6 +34,7 @@ import {
   toWafPayload,
   toWafRecordQuery,
   toWafSettings,
+  wafRuleLabel,
 } from '../lib/waf'
 import type { WAFOverview, WAFSettings } from '../types'
 
@@ -329,4 +333,41 @@ test('overview is reduced to the editable settings and back', () => {
     window_seconds: 60,
   })
   expect(editable.custom_rules).toEqual([])
+})
+
+/**
+ * 拦截记录里的规则名：内置规则一律按内置列表现算译文，不看后端存下的英文
+ * rule_name；自定义规则只能回退用户自己填的名字。
+ */
+describe('wafRuleLabel', () => {
+  // 用真实的中文语言文件查译文，避免把英文键名当成"翻译"误判为通过。
+  const zhKeys = (zh.translation ?? {}) as Record<string, string>
+  const tZh = ((key: string) => zhKeys[key] ?? key) as unknown as TFunction
+
+  test('内置规则 ID 出中文名，忽略后端存的英文 rule_name', () => {
+    expect(wafRuleLabel(tZh, 'scanner_ua', 'Scanner user agent')).toBe(
+      '扫描器 User-Agent'
+    )
+    expect(wafRuleLabel(tZh, 'sql_injection', 'SQL injection')).toBe('SQL 注入')
+  })
+
+  test('自动封禁的规则 ID 单独出一条中文名', () => {
+    expect(wafRuleLabel(tZh, 'ip_banned', 'IP auto ban')).toBe('自动封禁 IP')
+  })
+
+  test('自定义规则回退用户自己填的规则名', () => {
+    expect(wafRuleLabel(tZh, 'custom:3f2a', '我的拦截规则')).toBe(
+      '我的拦截规则'
+    )
+  })
+
+  test('自定义规则名为空时出「自定义规则」，未知规则 ID 原样返回', () => {
+    expect(wafRuleLabel(tZh, 'custom:3f2a', '')).toBe('自定义规则')
+    expect(wafRuleLabel(tZh, 'future_rule', '')).toBe('future_rule')
+  })
+
+  test('规则 ID 为空时回退后端规则名，两者都空时给占位符', () => {
+    expect(wafRuleLabel(tZh, '', 'Legacy rule')).toBe('Legacy rule')
+    expect(wafRuleLabel(tZh, '', '')).toBe('-')
+  })
 })

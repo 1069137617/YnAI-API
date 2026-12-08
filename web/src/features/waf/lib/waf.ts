@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { TFunction } from 'i18next'
+
 import type {
   WAFBuiltinRuleId,
   WAFCondition,
@@ -102,6 +104,37 @@ export const WAF_BUILTIN_RULES: readonly WAFRuleMeta[] = [
     severity: 'medium',
   },
 ]
+
+/**
+ * 把拦截记录里的规则 ID 翻成当前语言的展示名。
+ *
+ * 内置规则的英文名同时是 i18n 键，所以一律以内置列表按 ID 现算译文，不信任
+ * 后端存进记录里的 `rule_name`——那是后端写死的英文，中文界面会照着显示英文。
+ * `ip_banned` 是自动封禁（后端 RuleAutoBan），`custom:<id>` 是自定义规则，
+ * 后者只有用户自己填的规则名可用，因此回退到记录里的 rule_name。
+ */
+export function wafRuleLabel(
+  t: TFunction,
+  ruleId: string,
+  fallbackName = ''
+): string {
+  const id = ruleId.trim()
+  const fallback = fallbackName.trim()
+  if (!id) {
+    return fallback || '-'
+  }
+  if (id === 'ip_banned') {
+    return t('Auto IP ban')
+  }
+  const builtin = WAF_BUILTIN_RULES.find((rule) => rule.id === id)
+  if (builtin) {
+    return t(builtin.name)
+  }
+  if (fallback) {
+    return fallback
+  }
+  return id.startsWith('custom:') ? t('Custom rule') : id
+}
 
 /** 自定义规则可用的检测位置，值即后端协议字段。 */
 export const WAF_CONDITION_FIELDS: readonly WAFConditionField[] = [

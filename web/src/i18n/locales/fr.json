@@ -14,6 +14,7 @@
     "All rules": "Toutes les règles",
     "Allow retry fallback outside the window": "Autoriser le repli lors d'un nouvel essai hors plage",
     "Already used": "Déjà utilisé",
+    "Auto IP ban": "Bannissement IP automatique",
     "Auto refresh every 10s": "Actualiser toutes les 10 s",
     "Between {{min}} and {{max}}.": "Entre {{min}} et {{max}}.",
     "Block": "Bloquer",

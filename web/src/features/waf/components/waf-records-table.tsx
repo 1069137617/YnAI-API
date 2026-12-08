@@ -32,6 +32,7 @@ import {
 import { toIntlLocale } from '@/i18n/languages'
 import { formatTimestampRelative, formatTimestampToDate } from '@/lib/format'
 
+import { wafRuleLabel } from '../lib/waf'
 import type { WAFRecord } from '../types'
 
 type WAFRecordsTableProps = {
@@ -93,7 +94,7 @@ export function WAFRecordsTable(props: WAFRecordsTableProps) {
               </TableCell>
               <TableCell className='max-w-[200px] py-3 align-middle'>
                 <div className='truncate text-xs'>
-                  {record.rule_name || '-'}
+                  {wafRuleLabel(t, record.rule_id, record.rule_name)}
                 </div>
                 <div className='text-muted-foreground truncate font-mono text-[11px]'>
                   {record.rule_id}

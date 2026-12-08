@@ -14,6 +14,7 @@
     "All rules": "Tất cả quy tắc",
     "Allow retry fallback outside the window": "Cho phép dự phòng khi thử lại ngoài khung giờ",
     "Already used": "Đã được sử dụng",
+    "Auto IP ban": "Tự động chặn IP",
     "Auto refresh every 10s": "Tự động làm mới mỗi 10 giây",
     "Between {{min}} and {{max}}.": "Từ {{min}} đến {{max}}.",
     "Block": "Chặn",

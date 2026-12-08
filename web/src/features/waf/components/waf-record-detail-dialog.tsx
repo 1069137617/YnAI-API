@@ -26,6 +26,7 @@ import { toIntlLocale } from '@/i18n/languages'
 import { formatBytes, formatTimestampToDate } from '@/lib/format'
 
 import { fetchWafRecordBody } from '../api'
+import { wafRuleLabel } from '../lib/waf'
 import type { WAFRecord } from '../types'
 
 type WAFRecordDetailDialogProps = {
@@ -67,6 +68,13 @@ export function WAFRecordDetailDialog(props: WAFRecordDetailDialogProps) {
   }, [record?.id])
 
   if (!record) return null
+
+  // 内置规则按 ID 现算译文，自定义规则回退后端存的规则名；兜底成 ID 时不再重复打印。
+  const ruleLabel = wafRuleLabel(t, record.rule_id, record.rule_name)
+  const ruleText =
+    ruleLabel === record.rule_id
+      ? ruleLabel
+      : `${ruleLabel} (${record.rule_id || '-'})`
 
   const loadFullBody = async (download: boolean) => {
     setBodyLoading(true)
@@ -167,9 +175,7 @@ export function WAFRecordDetailDialog(props: WAFRecordDetailDialogProps) {
             </dd>
           </div>
         ) : null}
-        <WAFDetailField label={t('Rule')}>
-          {`${record.rule_name || '-'} (${record.rule_id || '-'})`}
-        </WAFDetailField>
+        <WAFDetailField label={t('Rule')}>{ruleText}</WAFDetailField>
         <WAFDetailField label={t('Category')}>
           {record.category || '-'}
         </WAFDetailField>

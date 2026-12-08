@@ -14,6 +14,7 @@
     "All rules": "すべてのルール",
     "Allow retry fallback outside the window": "時間帯外でもリトライ時は使用可",
     "Already used": "使用済み",
+    "Auto IP ban": "IP 自動ブロック",
     "Auto refresh every 10s": "10 秒ごとに自動更新",
     "Between {{min}} and {{max}}.": "{{min}} 〜 {{max}} の範囲。",
     "Block": "ブロック",
