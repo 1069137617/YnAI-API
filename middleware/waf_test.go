@@ -188,3 +188,23 @@ func TestWAFAutoBanBlocksFollowingRequests(t *testing.T) {
 	assert.Equal(t, 2, bans[0].Hits)
 	assert.EqualValues(t, 1, bans[0].Blocked)
 }
+
+// 页面类路径走纯文本拦截报文，记录必须照写：响应分支不能成为丢记录的出口。
+func TestWAFPageBlockStillRecords(t *testing.T) {
+	previousCapture := wafBodyCapture
+	wafBodyCapture = func(_ http.ResponseWriter, _ *http.Request) *waf.CapturedBody { return nil }
+	t.Cleanup(func() { wafBodyCapture = previousCapture })
+
+	_, recorded := wafTestRuntime(t, waf.Config{
+		Enabled: true,
+		Mode:    waf.ModeBlock,
+	})
+
+	recorder := serveWAFRequest(t, http.MethodGet, "/.env", "203.0.113.46:5555", "Mozilla/5.0")
+
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.Equal(t, "Request blocked by WAF\n", recorder.Body.String(), "页面路径给纯文本报文")
+	require.Len(t, *recorded, 1)
+	assert.Equal(t, waf.RuleProbePath, (*recorded)[0].RuleId)
+	assert.Equal(t, http.StatusForbidden, (*recorded)[0].Status)
+}

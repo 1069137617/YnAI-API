@@ -256,20 +256,24 @@ func (r *Runtime) CheckBan(ip, path string, now time.Time) *Hit {
 }
 
 // RecordAttack 累计一次规则命中。达到阈值即封禁该 IP，并返回封禁到期时间。
-// CC 限流不计入：NAT 后面成百上千个正常客户端也会把速率打满，那不算攻击证据。
+// CC 命中用单独的封禁时长：按 IP 的速率与并发计数很容易被 NAT、多标签页
+// 和 HTTP/2 并行加载打满，按攻击规则的时长封禁会误伤正常用户。
 func (r *Runtime) RecordAttack(ip, ruleId, path string, now time.Time) (time.Time, bool) {
 	if r == nil || !r.banEnabled || r.bans == nil {
 		return time.Time{}, false
 	}
+	duration := r.banDuration
 	switch ruleId {
-	case RuleRateLimit, RuleConcurrencyLimit, RuleAutoBan:
+	case RuleRateLimit, RuleConcurrencyLimit:
+		duration = r.banCCDuration
+	case RuleAutoBan:
 		return time.Time{}, false
 	}
 	addr, ok := parseIP(ip)
 	if !ok {
 		return time.Time{}, false
 	}
-	return r.bans.record(addr.String(), ruleId, path, r.banThreshold, r.banWindow, r.banDuration, now)
+	return r.bans.record(addr.String(), ruleId, path, r.banThreshold, r.banWindow, duration, now)
 }
 
 // Bans 返回当前生效的封禁列表，供管理接口展示。

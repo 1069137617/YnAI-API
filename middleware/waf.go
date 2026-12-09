@@ -74,7 +74,7 @@ func WAF() gin.HandlerFunc {
 			abortWAFRequest(c, hit)
 			return
 		}
-		release, hit := runtime.Acquire(ip, time.Now())
+		release, hit := runtime.Acquire(ip, c.Request.URL.Path, time.Now())
 		if hit != nil {
 			handleWAFHit(c, hit, ip, nil)
 			return
@@ -137,8 +137,17 @@ func handleWAFHit(c *gin.Context, hit *waf.Hit, ip string, bodyHead []byte) {
 		return
 	}
 	// 拦截前先把正文读出来落盘：此刻客户端还没收到 403，正文仍在连接里，
-	// 采到的才是完整内容。采集失败只丢文件，不影响这次拦截。
-	captured := wafBodyCapture(c.Writer, c.Request)
+	// 采到的才是完整内容。采集是尽力而为——它出任何异常都只丢正文文件，
+	// 绝不能让这条拦截记录跟着消失。
+	var captured *waf.CapturedBody
+	func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				common.SysError(common.LogText("WAF body capture failed: %v", recovered))
+			}
+		}()
+		captured = wafBodyCapture(c.Writer, c.Request)
+	}()
 	recordWAFHit(c, hit, ip, bodyHead, hit.Status, captured)
 	noteWAFAttack(hit, ip, c.Request.URL.Path)
 	abortWAFRequest(c, hit)

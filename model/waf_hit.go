@@ -125,7 +125,11 @@ func EnqueueWAFHit(hit WAFHit) {
 	select {
 	case wafHitQueue <- hit:
 	default:
-		wafHitDropped.Add(1)
+		// 队列满只丢本条，但必须留下痕迹：丢了多少、从什么时候开始，
+		// 是事后判断「记录不全」的唯一线索。
+		if dropped := wafHitDropped.Add(1); dropped%500 == 1 {
+			common.SysError(common.LogText("WAF hit queue is full; %d records dropped so far", dropped))
+		}
 	}
 }
 

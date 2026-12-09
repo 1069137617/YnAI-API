@@ -64,6 +64,10 @@ type WAFSetting struct {
 	AutoBanThreshold       int  `json:"auto_ban_threshold"`
 	AutoBanWindowSeconds   int  `json:"auto_ban_window_seconds"`
 	AutoBanDurationSeconds int  `json:"auto_ban_duration_seconds"`
+	// CC（速率/并发）命中是流量特征而非攻击意图：NAT 后面的正常客户端、
+	// HTTP/2 下并行加载的浏览器都能把按 IP 的计数打满，所以单独用一个更短
+	// 的封禁时长。设为 0 表示 CC 命中只计数不封禁。
+	AutoBanCCDurationSeconds int `json:"auto_ban_cc_duration_seconds"`
 
 	CustomRules string `json:"custom_rules"` // JSON array of waf.CustomRule
 
@@ -110,6 +114,7 @@ var defaultWAFSetting = WAFSetting{
 	AutoBanThreshold:         20,
 	AutoBanWindowSeconds:     600,
 	AutoBanDurationSeconds:   3600,
+	AutoBanCCDurationSeconds: 600,
 	CustomRules:              "[]",
 	RetentionDays:            7,
 	MaxRecords:               50000,

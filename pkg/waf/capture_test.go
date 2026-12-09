@@ -78,6 +78,26 @@ func TestCaptureBodyWritesTruncatedControlPlaneBody(t *testing.T) {
 	}
 }
 
+// 同一份正文只落一个文件：CC 洪峰里成百上千个相同请求不该各占一个文件。
+func TestCaptureBodyDeduplicatesIdenticalContent(t *testing.T) {
+	cfg := useCaptureDir(t)
+	body := `{"language":"zhCN"}`
+
+	first := CaptureBody(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/api/user/self", strings.NewReader(body)))
+	second := CaptureBody(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/api/user/self", strings.NewReader(body)))
+	other := CaptureBody(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/api/user/self", strings.NewReader(`{"language":"en"}`)))
+
+	require.NotNil(t, first)
+	require.NotNil(t, second)
+	require.NotNil(t, other)
+	assert.Equal(t, first.File, second.File, "相同正文复用同一个文件")
+	assert.NotEqual(t, first.File, other.File, "不同正文各自一个文件")
+
+	entries, err := os.ReadDir(cfg.Dir)
+	require.NoError(t, err)
+	assert.Len(t, entries, 2, "目录里只应有两个正文文件")
+}
+
 // 中继正文、压缩正文与读请求都不采集。
 func TestShouldCaptureOnlyPlainControlPlaneWrites(t *testing.T) {
 	relay := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader("{}"))

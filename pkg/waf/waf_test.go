@@ -144,11 +144,11 @@ func TestRateLimitAndConcurrency(t *testing.T) {
 	})
 	now := time.Now()
 	for range 3 {
-		release, hit := runtime.Acquire("203.0.113.9", now)
+		release, hit := runtime.Acquire("203.0.113.9", "/api/status", now)
 		require.Nil(t, hit)
 		release()
 	}
-	release, hit := runtime.Acquire("203.0.113.9", now)
+	release, hit := runtime.Acquire("203.0.113.9", "/api/status", now)
 	require.NotNil(t, hit)
 	assert.Equal(t, RuleRateLimit, hit.RuleID)
 	assert.Equal(t, StatusRateLimit, hit.Status)
@@ -156,7 +156,7 @@ func TestRateLimitAndConcurrency(t *testing.T) {
 	release()
 
 	nextWindow := now.Add(2 * time.Minute)
-	release, hit = runtime.Acquire("203.0.113.9", nextWindow)
+	release, hit = runtime.Acquire("203.0.113.9", "/api/status", nextWindow)
 	require.Nil(t, hit)
 	release()
 
@@ -164,16 +164,20 @@ func TestRateLimitAndConcurrency(t *testing.T) {
 		config.Rules = map[string]bool{RuleConcurrencyLimit: true}
 		config.RateLimitCount = 1000
 	})
-	first, hit := concurrencyRuntime.Acquire("198.51.100.8", now)
+	first, hit := concurrencyRuntime.Acquire("198.51.100.8", "/api/status", now)
 	require.Nil(t, hit)
-	second, hit := concurrencyRuntime.Acquire("198.51.100.8", now)
+	second, hit := concurrencyRuntime.Acquire("198.51.100.8", "/api/status", now)
 	require.Nil(t, hit)
-	_, hit = concurrencyRuntime.Acquire("198.51.100.8", now)
+	_, hit = concurrencyRuntime.Acquire("198.51.100.8", "/api/status", now)
 	require.NotNil(t, hit)
 	assert.Equal(t, RuleConcurrencyLimit, hit.RuleID)
+	// 静态资源不占并发名额：浏览器首屏并行加载几十个 chunk 不该把自己拦掉。
+	staticRelease, staticHit := concurrencyRuntime.Acquire("198.51.100.8", "/static/js/index.js", now)
+	require.Nil(t, staticHit, "静态资源不参与并发限制")
+	staticRelease()
 	first()
 	second()
-	releaseThird, hit := concurrencyRuntime.Acquire("198.51.100.8", now)
+	releaseThird, hit := concurrencyRuntime.Acquire("198.51.100.8", "/api/status", now)
 	require.Nil(t, hit)
 	releaseThird()
 }
@@ -356,25 +360,20 @@ func TestAutoBanTriggersAtThresholdAndExpires(t *testing.T) {
 		config.BanThreshold = 3
 		config.BanWindow = time.Minute
 		config.BanDuration = time.Hour
+		config.BanCCDuration = 10 * time.Minute
 	})
 	const ip = "203.0.113.61"
 	now := time.Now()
 	t.Cleanup(func() { runtime.ClearBans() })
 
-	// CC 限流不是攻击证据，不计入封禁次数。
+	// CC 命中用单独的短时长封禁，不和攻击规则共用一小时的时长。
 	until, banned := runtime.RecordAttack(ip, RuleRateLimit, "/api/status", now)
 	assert.False(t, banned)
-	assert.True(t, until.IsZero())
-	_, banned = runtime.RecordAttack(ip, RuleConcurrencyLimit, "/api/status", now)
+	until, banned = runtime.RecordAttack(ip, RuleConcurrencyLimit, "/api/status", now)
 	assert.False(t, banned)
-
-	until, banned = runtime.RecordAttack(ip, RuleScannerUserAgent, "/api/status", now)
-	assert.False(t, banned)
-	until, banned = runtime.RecordAttack(ip, RuleProbePath, "/.env", now)
-	assert.False(t, banned)
-	until, banned = runtime.RecordAttack(ip, RuleSQLInjection, "/api/users", now)
-	require.True(t, banned, "第三次规则命中应触发封禁")
-	assert.Equal(t, now.Add(time.Hour).Unix(), until.Unix())
+	until, banned = runtime.RecordAttack(ip, RuleRateLimit, "/api/status", now)
+	require.True(t, banned, "第三次 CC 命中应触发封禁")
+	assert.Equal(t, now.Add(10*time.Minute).Unix(), until.Unix())
 
 	hit := runtime.CheckBan(ip, "/api/status", now)
 	require.NotNil(t, hit)
@@ -390,8 +389,16 @@ func TestAutoBanTriggersAtThresholdAndExpires(t *testing.T) {
 	assert.EqualValues(t, 1, bans[0].Blocked)
 
 	// 到期后自动失效，名单里不再残留。
-	assert.Nil(t, runtime.CheckBan(ip, "/api/status", now.Add(2*time.Hour)))
-	assert.Empty(t, runtime.Bans(now.Add(2*time.Hour)))
+	assert.Nil(t, runtime.CheckBan(ip, "/api/status", now.Add(11*time.Minute)))
+	assert.Empty(t, runtime.Bans(now.Add(11*time.Minute)))
+
+	// 攻击规则仍然按完整时长封禁。
+	const attackIP = "203.0.113.63"
+	for range 3 {
+		until, banned = runtime.RecordAttack(attackIP, RuleScannerUserAgent, "/api/status", now)
+	}
+	require.True(t, banned)
+	assert.Equal(t, now.Add(time.Hour).Unix(), until.Unix())
 }
 
 func TestAutoBanWindowResetsAndUnban(t *testing.T) {

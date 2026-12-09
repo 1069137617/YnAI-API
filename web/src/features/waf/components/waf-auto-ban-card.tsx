@@ -79,7 +79,7 @@ export function WAFAutoBanCard(props: WAFAutoBanCardProps) {
             />
           </div>
 
-          <div className='grid gap-4 sm:grid-cols-3'>
+          <div className='grid gap-4 sm:grid-cols-2'>
             <WAFNumberField
               id='waf-auto-ban-threshold'
               label={t('Hits before ban')}
@@ -106,6 +106,19 @@ export function WAFAutoBanCard(props: WAFAutoBanCardProps) {
               disabled={props.saving}
               onChange={(durationSeconds) =>
                 patchAutoBan({ duration_seconds: durationSeconds })
+              }
+            />
+            <WAFNumberField
+              id='waf-auto-ban-cc-duration'
+              label={t('CC ban duration')}
+              description={t(
+                'Bans triggered by rate or concurrency limits use this duration; other rules use the ban duration above.'
+              )}
+              rangeKey='auto_ban.cc_duration_seconds'
+              value={autoBan.cc_duration_seconds}
+              disabled={props.saving}
+              onChange={(ccDurationSeconds) =>
+                patchAutoBan({ cc_duration_seconds: ccDurationSeconds })
               }
             />
           </div>

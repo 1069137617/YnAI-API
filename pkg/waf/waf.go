@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -63,10 +64,12 @@ type Config struct {
 	ConcurrencyLimit int
 
 	// 攻击次数封禁：阈值内命中 BanThreshold 次即封禁该 IP BanDuration 时长。
-	BanEnabled   bool
-	BanThreshold int
-	BanWindow    time.Duration
-	BanDuration  time.Duration
+	// CC 命中另算时长 BanCCDuration，为 0 时 CC 只计数不封禁。
+	BanEnabled    bool
+	BanThreshold  int
+	BanWindow     time.Duration
+	BanDuration   time.Duration
+	BanCCDuration time.Duration
 
 	CustomRules []CustomRule
 }
@@ -108,10 +111,11 @@ type Runtime struct {
 	customMetrics []compiledRule // rules without body conditions
 	customBody    []compiledRule // rules with at least one body condition
 
-	banEnabled   bool
-	banThreshold int
-	banWindow    time.Duration
-	banDuration  time.Duration
+	banEnabled    bool
+	banThreshold  int
+	banWindow     time.Duration
+	banDuration   time.Duration
+	banCCDuration time.Duration
 
 	limits *limitState
 	// bans 是进程级共享的封禁状态：改配置会重建运行时，但封禁名单必须保留，
@@ -147,6 +151,7 @@ func Build(cfg Config) *Runtime {
 		banThreshold:     clampInt(cfg.BanThreshold, 0, 100000),
 		banWindow:        cfg.BanWindow,
 		banDuration:      cfg.BanDuration,
+		banCCDuration:    cfg.BanCCDuration,
 		limits:           newLimitState(),
 		bans:             sharedBanState,
 	}
@@ -324,9 +329,15 @@ func (r *Runtime) ShouldInspectBody(req *http.Request) bool {
 	return true
 }
 
+// concurrencyPathPrefixes 是参与并发计数的路径前缀，只覆盖业务接口。静态
+// 资源和页面在 HTTP/2 下天然并行加载，把它们算进并发等于让正常用户自己
+// 把自己的页面拦掉。
+var concurrencyPathPrefixes = []string{"/api/", "/v1", "/mj/", "/pg/"}
+
 // Acquire 应用 CC 限制。返回的 release 必须在请求结束后恰好调用一次；
-// 命中为 nil 表示请求可以继续。
-func (r *Runtime) Acquire(ip string, now time.Time) (func(), *Hit) {
+// 命中为 nil 表示请求可以继续。速率限制对所有路径生效，并发限制只统计
+// 业务接口。
+func (r *Runtime) Acquire(ip, path string, now time.Time) (func(), *Hit) {
 	if r == nil || r.limits == nil {
 		return func() {}, nil
 	}
@@ -335,7 +346,10 @@ func (r *Runtime) Acquire(ip string, now time.Time) (func(), *Hit) {
 			return func() {}, r.ccHit(RuleRateLimit, retryAfter)
 		}
 	}
-	if r.rules[RuleConcurrencyLimit] && r.concurrencyLimit > 0 {
+	scoped := slices.ContainsFunc(concurrencyPathPrefixes, func(prefix string) bool {
+		return strings.HasPrefix(path, prefix)
+	})
+	if scoped && r.rules[RuleConcurrencyLimit] && r.concurrencyLimit > 0 {
 		release, exceeded := r.limits.acquireInflight(ip, r.concurrencyLimit)
 		if exceeded {
 			return func() {}, r.ccHit(RuleConcurrencyLimit, 1)
@@ -551,6 +565,7 @@ func configFromSetting(setting waf_setting.WAFSetting) Config {
 		BanThreshold:     setting.AutoBanThreshold,
 		BanWindow:        time.Duration(setting.AutoBanWindowSeconds) * time.Second,
 		BanDuration:      time.Duration(setting.AutoBanDurationSeconds) * time.Second,
+		BanCCDuration:    time.Duration(setting.AutoBanCCDurationSeconds) * time.Second,
 	}
 	cfg.Rules[RuleIPBlacklist] = setting.RuleIPBlacklist
 	cfg.Rules[RuleProbePath] = setting.RuleProbePath

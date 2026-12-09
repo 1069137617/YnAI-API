@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 package waf
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,7 +29,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -146,7 +147,17 @@ func CaptureBody(w http.ResponseWriter, req *http.Request) *CapturedBody {
 	if len(data) == 0 {
 		return nil
 	}
-	name := fmt.Sprintf("%d-%04x%s", time.Now().UnixNano(), captureSeq.Add(1)%0x10000, captureFileSuffix)
+	// 按内容寻址：同一份正文只存一个文件。CC 洪峰里成百上千个请求往往带着
+	// 完全相同的正文，逐个落盘除了把磁盘写满没有任何信息量。
+	sum := sha256.Sum256(data)
+	name := hex.EncodeToString(sum[:16]) + captureFileSuffix
+	path := filepath.Join(cfg.Dir, name)
+	if info, err := os.Stat(path); err == nil && info.Size() == int64(len(data)) {
+		// 命中已有文件：刷新 mtime，让保留期从最近一次命中算起。
+		now := time.Now()
+		_ = os.Chtimes(path, now, now)
+		return &CapturedBody{File: name, Bytes: len(data), Truncated: truncated}
+	}
 	if err := writeCapturedBody(cfg.Dir, name, data); err != nil {
 		common.SysError(common.LogText("failed to write WAF body capture: %s", err.Error()))
 		return nil
@@ -168,9 +179,10 @@ func readCapturedBody(body io.Reader, limit int64) ([]byte, bool, error) {
 	return data, truncated, err
 }
 
-// writeCapturedBody 先写临时文件再改名，避免读到写了一半的正文。
+// writeCapturedBody 先写临时文件再改名，避免读到写了一半的正文。临时名带
+// 纳秒后缀，同一份正文被并发写入时不会互相踩到对方的临时文件。
 func writeCapturedBody(dir, name string, data []byte) error {
-	temp := filepath.Join(dir, name+captureTempSuffix)
+	temp := filepath.Join(dir, fmt.Sprintf("%s.%d%s", name, time.Now().UnixNano(), captureTempSuffix))
 	if err := os.WriteFile(temp, data, 0o600); err != nil {
 		return err
 	}
@@ -284,7 +296,6 @@ type captureBudget struct {
 
 var (
 	captureLimits captureBudget
-	captureSeq    atomic.Uint64
 	// captureConfigProvider 是测试替换点；生产环境每次从持久化配置解析。
 	captureConfigProvider = CurrentCaptureConfig
 )

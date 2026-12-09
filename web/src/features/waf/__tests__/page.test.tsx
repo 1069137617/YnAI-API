@@ -96,6 +96,7 @@ const overview: WAFOverview = {
     threshold: 20,
     window_seconds: 600,
     duration_seconds: 3_600,
+    cc_duration_seconds: 600,
   },
   custom_rules: [
     {
@@ -254,6 +255,7 @@ it('saves the complete configuration when the master switch is turned on', async
       threshold: 20,
       window_seconds: 600,
       duration_seconds: 3_600,
+      cc_duration_seconds: 600,
     },
     retention_days: 7,
     max_records: 50_000,
@@ -489,6 +491,23 @@ it('shows the empty auto ban state when nobody is banned', async () => {
 
   expect(await screen.findByText('No IP is banned right now.')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Clear bans' })).toBeDisabled()
+  client.clear()
+})
+
+it('shows the CC ban duration from the overview and keeps edits in the field', async () => {
+  const client = renderPage()
+  const ccDuration = await screen.findByLabelText('CC ban duration')
+
+  expect(ccDuration).toHaveValue(600)
+  expect(
+    screen.getByText(
+      'Bans triggered by rate or concurrency limits use this duration; other rules use the ban duration above.'
+    )
+  ).toBeVisible()
+
+  await userEvent.clear(ccDuration)
+  await userEvent.type(ccDuration, '1200')
+  expect(ccDuration).toHaveValue(1_200)
   client.clear()
 })
 

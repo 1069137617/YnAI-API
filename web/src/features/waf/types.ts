@@ -95,7 +95,10 @@ export type WAFAutoBan = {
   enabled: boolean
   threshold: number
   window_seconds: number
+  /** 其他规则命中时的封禁时长（秒）。 */
   duration_seconds: number
+  /** CC 速率或并发命中时的封禁时长（秒）。 */
+  cc_duration_seconds: number
 }
 
 /** 被拦截正文的落盘配置；中继正文永远不采集。 */

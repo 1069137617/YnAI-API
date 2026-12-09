@@ -35,6 +35,8 @@ type WAFNumberFieldProps = {
   rangeKey: WAFNumberKey
   value: number
   disabled?: boolean
+  /** 输入框下方的补充说明，用于解释该数值的业务含义。 */
+  description?: string
   onChange: (value: number) => void
 }
 
@@ -71,6 +73,9 @@ export function WAFNumberField(props: WAFNumberFieldProps) {
           )
         }
       />
+      {props.description ? (
+        <p className='text-muted-foreground text-xs'>{props.description}</p>
+      ) : null}
       {valid ? (
         <p className='text-muted-foreground text-xs'>
           {t('Between {{min}} and {{max}}.', { min, max })}

@@ -167,6 +167,7 @@ export const WAF_NUMBER_RANGES = {
   'auto_ban.threshold': { min: 1, max: 10_000 },
   'auto_ban.window_seconds': { min: 10, max: 86_400 },
   'auto_ban.duration_seconds': { min: 60, max: 604_800 },
+  'auto_ban.cc_duration_seconds': { min: 60, max: 604_800 },
   body_limit_kb: { min: 1, max: 1_024 },
   'capture_body.max_kb': { min: 1, max: 65_536 },
   'capture_body.max_total_mb': { min: 64, max: 102_400 },
@@ -221,6 +222,10 @@ export function isWafNumbersValid(settings: WAFSettings): boolean {
     isWafNumberInRange(
       'auto_ban.duration_seconds',
       settings.auto_ban.duration_seconds
+    ) &&
+    isWafNumberInRange(
+      'auto_ban.cc_duration_seconds',
+      settings.auto_ban.cc_duration_seconds
     ) &&
     isWafNumberInRange('retention_days', settings.retention_days) &&
     isWafNumberInRange('max_records', settings.max_records)
@@ -415,6 +420,10 @@ export function toWafPayload(settings: WAFSettings): WAFSettings {
         'auto_ban.duration_seconds',
         settings.auto_ban.duration_seconds
       ),
+      cc_duration_seconds: clampWafNumber(
+        'auto_ban.cc_duration_seconds',
+        settings.auto_ban.cc_duration_seconds
+      ),
     },
     custom_rules: settings.custom_rules.map(normalizeCustomRule),
     retention_days: clampWafNumber('retention_days', settings.retention_days),
@@ -472,6 +481,7 @@ export function toWafSettings(overview: WAFOverview): WAFSettings {
       threshold: overview.auto_ban?.threshold ?? 20,
       window_seconds: overview.auto_ban?.window_seconds ?? 600,
       duration_seconds: overview.auto_ban?.duration_seconds ?? 3_600,
+      cc_duration_seconds: overview.auto_ban?.cc_duration_seconds ?? 600,
     },
     custom_rules: (overview.custom_rules ?? []).map((rule) => ({
       id: rule.id ?? '',

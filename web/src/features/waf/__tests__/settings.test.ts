@@ -72,6 +72,7 @@ function settings(overrides: Partial<WAFSettings> = {}): WAFSettings {
       threshold: 20,
       window_seconds: 600,
       duration_seconds: 3_600,
+      cc_duration_seconds: 600,
     },
     custom_rules: [],
     retention_days: 7,
@@ -203,6 +204,7 @@ describe('settings normalization', () => {
           threshold: 0,
           window_seconds: 5,
           duration_seconds: 999_999,
+          cc_duration_seconds: 5,
         },
       })
     )
@@ -211,6 +213,7 @@ describe('settings normalization', () => {
       threshold: 1,
       window_seconds: 10,
       duration_seconds: 604_800,
+      cc_duration_seconds: 60,
     })
     expect(isWafNumbersValid(settings())).toBe(true)
     expect(
@@ -221,6 +224,20 @@ describe('settings normalization', () => {
             threshold: 20,
             window_seconds: 5,
             duration_seconds: 3_600,
+            cc_duration_seconds: 600,
+          },
+        })
+      )
+    ).toBe(false)
+    expect(
+      isWafNumbersValid(
+        settings({
+          auto_ban: {
+            enabled: true,
+            threshold: 20,
+            window_seconds: 600,
+            duration_seconds: 3_600,
+            cc_duration_seconds: 30,
           },
         })
       )
