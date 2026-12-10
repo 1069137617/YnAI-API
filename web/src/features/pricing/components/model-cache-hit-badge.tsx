@@ -29,6 +29,7 @@ import {
 import { getPerfCacheHit } from '@/features/performance-metrics/api'
 import type {
   PerfCacheHitData,
+  PerfCacheHitModelStat,
   PerfCacheHitPoint,
 } from '@/features/performance-metrics/types'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -87,9 +88,11 @@ function CacheHitBars(props: { series: PerfCacheHitPoint[] }) {
   )
 }
 
-// 模型卡片标题下方的缓存命中率入口，点开后展示最近 24 小时的半小时走势。
+// 模型卡片标题下方的缓存命中率入口：值由模型广场批量接口预取，点开后
+// 才去拉最近 24 小时的半小时走势。
 export function ModelCacheHitBadge(props: {
   modelName: string
+  stat?: PerfCacheHitModelStat
   className?: string
 }) {
   const { t } = useTranslation()
@@ -124,8 +127,11 @@ export function ModelCacheHitBadge(props: {
     }
   }
 
-  const hasData = Boolean(payload?.has_data && payload.series.length > 0)
-  const avgHitRate = payload?.avg_hit_rate ?? 0
+  // 批量接口的汇总值先顶上，点开拿到明细后以明细为准（两者口径相同）。
+  const detailRate =
+    payload !== null && payload.has_data ? payload.avg_hit_rate : null
+  const hasData = detailRate !== null || props.stat !== undefined
+  const avgHitRate = detailRate ?? props.stat?.hit_rate ?? 0
   // 序列已铺到当前半小时；最后一项就是最近一次统计（无请求时沿用上一次的值）。
   const series = payload?.series ?? []
   const latestHitRate = series.at(-1)?.hit_rate ?? 0

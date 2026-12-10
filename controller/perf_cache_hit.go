@@ -21,6 +21,7 @@ package controller
 import (
 	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -60,6 +61,76 @@ type CacheHitResult struct {
 	Series        []CacheHitPoint `json:"series"`
 }
 
+// CacheHitModelEntry 是模型广场批量拉取的单个模型缓存命中汇总。
+type CacheHitModelEntry struct {
+	ModelName   string  `json:"model_name"`
+	HitRate     float64 `json:"hit_rate"`
+	HitTokens   int64   `json:"hit_tokens"`
+	InputTokens int64   `json:"input_tokens"`
+}
+
+// GetPerfCacheHitRates 一次返回所有模型的缓存命中率，供模型广场进页面即展示，
+// 不必逐个点开；半小时走势仍走单模型的 /cache-hit。
+func GetPerfCacheHitRates(c *gin.Context) {
+	hours := parseCacheHitHours(c)
+	now := time.Now().Unix()
+	startTs := now - int64(hours)*3600
+	rows, err := model.SumLogCacheHitByModel(startTs, now, cacheHitMinInputTokens)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"hours":  hours,
+			"models": buildCacheHitModelEntries(rows),
+		},
+	})
+}
+
+// buildCacheHitModelEntries 把汇总行换算成命中率，按模型名排序保证输出稳定。
+func buildCacheHitModelEntries(rows []model.CacheHitModelStat) []CacheHitModelEntry {
+	entries := make([]CacheHitModelEntry, 0, len(rows))
+	for _, row := range rows {
+		if row.InputTokens <= 0 {
+			continue
+		}
+		hit := row.HitTokens
+		if hit < 0 {
+			hit = 0
+		}
+		// 与单模型统计同口径：命中 token 超过输入时按输入封顶。
+		if hit > row.InputTokens {
+			hit = row.InputTokens
+		}
+		entries = append(entries, CacheHitModelEntry{
+			ModelName:   row.ModelName,
+			HitRate:     hitRate(hit, row.InputTokens),
+			HitTokens:   hit,
+			InputTokens: row.InputTokens,
+		})
+	}
+	sort.Slice(entries, func(i int, j int) bool {
+		return entries[i].ModelName < entries[j].ModelName
+	})
+	return entries
+}
+
+// parseCacheHitHours 解析查询窗口，超出范围或非法时回落到 24 小时。
+func parseCacheHitHours(c *gin.Context) int {
+	if rawHours := c.Query("hours"); rawHours != "" {
+		if parsed, err := strconv.Atoi(rawHours); err == nil && parsed > 0 && parsed <= cacheHitMaxHours {
+			return parsed
+		}
+	}
+	return 24
+}
+
 // GetPerfCacheHitRate 返回模型按半小时统计的平均缓存命中率。
 // 半小时内没有请求时沿用上一次统计；从未统计过则 has_data 为 false。
 func GetPerfCacheHitRate(c *gin.Context) {
@@ -69,12 +140,7 @@ func GetPerfCacheHitRate(c *gin.Context) {
 		return
 	}
 
-	hours := 24
-	if rawHours := c.Query("hours"); rawHours != "" {
-		if parsed, err := strconv.Atoi(rawHours); err == nil && parsed > 0 && parsed <= cacheHitMaxHours {
-			hours = parsed
-		}
-	}
+	hours := parseCacheHitHours(c)
 
 	now := time.Now().Unix()
 	startTs := now - int64(hours)*3600

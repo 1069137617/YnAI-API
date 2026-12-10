@@ -293,6 +293,54 @@ describe('model cards', () => {
     expect(within(idle).getByText('—t/s')).toBeVisible()
   })
 
+  it('shows the cache hit rate prefetched for the page without opening the card', async () => {
+    const request = vi
+      .spyOn(api, 'get')
+      .mockImplementation(async (url: string) => {
+        if (url === '/api/perf-metrics/cache-hit/models') {
+          return {
+            data: {
+              success: true,
+              data: {
+                hours: 24,
+                models: [
+                  {
+                    model_name: 'cached-model',
+                    hit_rate: 62.5,
+                    hit_tokens: 12500,
+                    input_tokens: 20000,
+                  },
+                ],
+              },
+            },
+          } as never
+        }
+        return { data: { success: true, data: { models: [] } } } as never
+      })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ModelCardGrid
+          models={[
+            pricingModel({ model_name: 'cached-model' }),
+            pricingModel({ id: 2, model_name: 'plain-model' }),
+          ]}
+          onModelClick={vi.fn()}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(await screen.findByText('Cache hit rate 63%')).toBeVisible()
+    expect(request).toHaveBeenCalledWith('/api/perf-metrics/cache-hit/models', {
+      params: { hours: 24 },
+    })
+    // 没有统计的模型只显示入口文字，明细接口在点开前不会被调用。
+    expect(screen.getAllByText('Cache hit rate')).toHaveLength(1)
+    expect(request).not.toHaveBeenCalledWith(
+      '/api/perf-metrics/cache-hit',
+      expect.anything()
+    )
+  })
+
   it('keeps group, endpoint and tag overflow counts with their own metadata', () => {
     const groups = ['default-with-a-long-group-name', 'premium', 'internal']
     const endpoints = ['openai-response', 'openai', 'claude', 'gemini', 'jina']

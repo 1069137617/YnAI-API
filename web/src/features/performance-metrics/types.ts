@@ -105,3 +105,20 @@ export type PerfCacheHitData = {
     series: PerfCacheHitPoint[]
   }
 }
+
+/** 单个模型在统计窗口内的缓存命中汇总。 */
+export type PerfCacheHitModelStat = {
+  model_name: string
+  hit_rate: number
+  hit_tokens: number
+  input_tokens: number
+}
+
+export type PerfCacheHitModelsData = {
+  success: boolean
+  message?: string
+  data: {
+    hours: number
+    models: PerfCacheHitModelStat[]
+  }
+}

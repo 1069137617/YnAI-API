@@ -25,6 +25,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// 模型广场的批量汇总：按模型名排序、输入为空的行丢弃、命中超出输入按输入封顶。
+func TestBuildCacheHitModelEntries(t *testing.T) {
+	entries := buildCacheHitModelEntries([]model.CacheHitModelStat{
+		{ModelName: "zeta", HitTokens: 5000, InputTokens: 20000},
+		{ModelName: "alpha", HitTokens: 30000, InputTokens: 20000},
+		{ModelName: "no-input", HitTokens: 100, InputTokens: 0},
+	})
+
+	require.Len(t, entries, 2)
+	require.Equal(t, "alpha", entries[0].ModelName)
+	require.InDelta(t, 100, entries[0].HitRate, 0.001)
+	require.Equal(t, int64(20000), entries[0].HitTokens)
+	require.Equal(t, "zeta", entries[1].ModelName)
+	require.InDelta(t, 25, entries[1].HitRate, 0.001)
+	require.Equal(t, int64(5000), entries[1].HitTokens)
+	require.Equal(t, int64(20000), entries[1].InputTokens)
+}
+
 func TestBuildCacheHitResultWithoutSamples(t *testing.T) {
 	result := buildCacheHitResult("m", nil, 1800*10)
 

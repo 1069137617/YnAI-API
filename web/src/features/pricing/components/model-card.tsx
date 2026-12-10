@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import type { PerfCacheHitModelStat } from '@/features/performance-metrics/types'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -55,6 +56,7 @@ export interface ModelCardProps {
   showRechargePrice?: boolean
   selectedGroup?: string
   perf?: ModelPerfBadgeData
+  cacheHit?: PerfCacheHitModelStat
 }
 
 export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
@@ -300,6 +302,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           )}
           <ModelCacheHitBadge
             modelName={props.model.model_name || ''}
+            stat={props.cacheHit}
             className='mt-1.5'
           />
         </div>

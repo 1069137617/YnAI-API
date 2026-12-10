@@ -22,7 +22,11 @@ import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import { getPerfMetricsSummary } from '@/features/performance-metrics/api'
+import {
+  getPerfCacheHitModels,
+  getPerfMetricsSummary,
+} from '@/features/performance-metrics/api'
+import type { PerfCacheHitModelStat } from '@/features/performance-metrics/types'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { DEFAULT_PRICING_PAGE_SIZE, DEFAULT_TOKEN_UNIT } from '../constants'
@@ -63,6 +67,23 @@ export const ModelCardGrid = memo(function ModelCardGrid(
     staleTime: 60 * 1000,
     retry: false,
   })
+
+  // 缓存命中率进页面就批量拉一次（全站一张表，React Query 会去重），
+  // 不用等用户逐张卡片点开。
+  const cacheHitQuery = useQuery({
+    queryKey: ['perf-cache-hit-models', 24],
+    queryFn: async () => requireServerSuccess(await getPerfCacheHitModels(24)),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  })
+
+  const cacheHitMap = useMemo(() => {
+    const map = new Map<string, PerfCacheHitModelStat>()
+    for (const stat of cacheHitQuery.data?.data.models ?? []) {
+      map.set(stat.model_name, stat)
+    }
+    return map
+  }, [cacheHitQuery.data])
 
   const perfMap = useMemo(() => {
     const map = new Map<string, ModelPerfBadgeData>()
@@ -105,6 +126,7 @@ export const ModelCardGrid = memo(function ModelCardGrid(
             showRechargePrice={props.showRechargePrice}
             selectedGroup={props.selectedGroup}
             perf={perfMap.get(model.model_name || '')}
+            cacheHit={cacheHitMap.get(model.model_name || '')}
             onClick={props.onModelClick}
           />
         ))}

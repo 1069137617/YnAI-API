@@ -42,6 +42,7 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			perfMetricsRoute.GET("/summary", controller.GetPerfMetricsSummary)
 			perfMetricsRoute.GET("/cache-hit", controller.GetPerfCacheHitRate)
+			perfMetricsRoute.GET("/cache-hit/models", controller.GetPerfCacheHitRates)
 			perfMetricsRoute.GET("", controller.GetPerfMetrics)
 		}
 		apiRouter.GET("/rankings", middleware.HeaderNavModuleAuth("rankings"), controller.GetRankings)

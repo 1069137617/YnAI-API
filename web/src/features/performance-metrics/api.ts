@@ -20,6 +20,7 @@ import { api } from '@/lib/api'
 
 import type {
   PerfCacheHitData,
+  PerfCacheHitModelsData,
   PerformanceMetricsData,
   PerfSummaryAllData,
 } from './types'
@@ -70,5 +71,18 @@ export async function getPerfCacheHit(
       hours,
     },
   })
+  return res.data
+}
+
+/** 一次取回所有模型的缓存命中率，供模型广场进页面即展示。 */
+export async function getPerfCacheHitModels(
+  hours = 24
+): Promise<PerfCacheHitModelsData> {
+  const res = await api.get<PerfCacheHitModelsData>(
+    '/api/perf-metrics/cache-hit/models',
+    {
+      params: { hours },
+    }
+  )
   return res.data
 }

@@ -716,6 +716,29 @@ func GetLogCacheHitSamples(modelName string, startTs int64, endTs int64) ([]Cach
 	return samples, nil
 }
 
+// CacheHitModelStat 是单个模型在时间窗口内的缓存命中汇总。
+type CacheHitModelStat struct {
+	ModelName   string `gorm:"column:model_name"`
+	HitTokens   int64  `gorm:"column:hit_tokens"`
+	InputTokens int64  `gorm:"column:input_tokens"`
+}
+
+// SumLogCacheHitByModel 按模型汇总窗口内的缓存命中 token。只统计输入不少于
+// minInputTokens 的请求；命中 token 超过输入时按输入封顶（上游偶尔报错）。
+// 用 CASE WHEN 而不是 LEAST，SQLite 没有 LEAST 标量函数。
+func SumLogCacheHitByModel(startTs int64, endTs int64, minInputTokens int64) ([]CacheHitModelStat, error) {
+	var stats []CacheHitModelStat
+	err := LOG_DB.Table("logs").
+		Select("model_name, SUM(CASE WHEN cache_read_tokens > cache_input_tokens THEN cache_input_tokens ELSE cache_read_tokens END) AS hit_tokens, SUM(cache_input_tokens) AS input_tokens").
+		Where("type = ? AND created_at >= ? AND created_at < ? AND cache_input_tokens >= ?", LogTypeConsume, startTs, endTs, minInputTokens).
+		Group("model_name").
+		Find(&stats).Error
+	if err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
 type Stat struct {
 	Quota int `json:"quota"`
 	Rpm   int `json:"rpm"`
