@@ -39,7 +39,11 @@ export type WAFRuleMeta = {
   severity: 'high' | 'medium'
 }
 
-/** 内置规则顺序即页面展示顺序（先便宜、先判的规则在前）。 */
+/**
+ * 内置规则的展示顺序即引擎的判定顺序：先从便宜的、能立即终止的规则开始，
+ * 再跑高危内容规则，最后才是 UA 这种极易伪造的宽泛特征。
+ * 一条请求同时命中多条规则时，记录里写下的是排在前面的那条。
+ */
 export const WAF_BUILTIN_RULES: readonly WAFRuleMeta[] = [
   {
     id: 'ip_blacklist',
@@ -47,6 +51,20 @@ export const WAF_BUILTIN_RULES: readonly WAFRuleMeta[] = [
     description:
       'Blocks client IPs on the blacklist below. CIDR ranges are supported.',
     severity: 'high',
+  },
+  {
+    id: 'rate_limit',
+    name: 'CC Rate Limit',
+    description:
+      'Limits requests per client IP in a fixed window. Exceeding requests get 429.',
+    severity: 'medium',
+  },
+  {
+    id: 'concurrency_limit',
+    name: 'CC Concurrency Limit',
+    description:
+      'Limits in-flight requests per client IP. Exceeding requests get 429.',
+    severity: 'medium',
   },
   {
     id: 'probe_path',
@@ -61,12 +79,6 @@ export const WAF_BUILTIN_RULES: readonly WAFRuleMeta[] = [
     description:
       'Blocks ../ and encoded traversal attempts in the path and query.',
     severity: 'high',
-  },
-  {
-    id: 'scanner_ua',
-    name: 'Scanner User-Agent',
-    description: 'Blocks known vulnerability scanners by User-Agent.',
-    severity: 'medium',
   },
   {
     id: 'sql_injection',
@@ -90,17 +102,9 @@ export const WAF_BUILTIN_RULES: readonly WAFRuleMeta[] = [
     severity: 'high',
   },
   {
-    id: 'rate_limit',
-    name: 'CC Rate Limit',
-    description:
-      'Limits requests per client IP in a fixed window. Exceeding requests get 429.',
-    severity: 'medium',
-  },
-  {
-    id: 'concurrency_limit',
-    name: 'CC Concurrency Limit',
-    description:
-      'Limits in-flight requests per client IP. Exceeding requests get 429.',
+    id: 'scanner_ua',
+    name: 'Scanner User-Agent',
+    description: 'Blocks known vulnerability scanners by User-Agent.',
     severity: 'medium',
   },
 ]

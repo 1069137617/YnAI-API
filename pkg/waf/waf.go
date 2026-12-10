@@ -360,6 +360,13 @@ func (r *Runtime) Acquire(ip, path string, now time.Time) (func(), *Hit) {
 }
 
 // EvaluateMeta 只检查请求行、查询串和请求头，开销足够小，可在读取正文前执行。
+//
+// 内置规则的判定顺序就是命中时的定性顺序，遵循「先便宜终止、再高危内容、最后
+// 宽泛特征」：IP 黑名单 → 自定义规则 → 敏感路径 → 路径穿越 → SQL 注入 → XSS →
+// 命令注入 → 扫描器 UA。扫描器 UA 必须排在最后：UA 随便改一个字就能绕过，把它
+// 放在前面会让 ProxyNotShell 这类藏在查询串里的高危载荷被提前短路，记录里只剩
+// 一条 medium 的扫描器结论。自定义规则紧跟黑名单，是因为它属于运营显式配置的
+// 策略，命中优先级由运营自己的规则顺序决定。
 func (r *Runtime) EvaluateMeta(req *http.Request, ip string) *Hit {
 	addr, _ := parseIP(ip)
 	view := requestView{
@@ -378,11 +385,6 @@ func (r *Runtime) EvaluateMeta(req *http.Request, ip string) *Hit {
 		}
 		if matched, field, ok := rule.match(req, view, nil); ok {
 			return r.customHit(rule, matched, field)
-		}
-	}
-	if r.rules[RuleScannerUserAgent] {
-		if matched := scannerUserAgentPattern.FindString(view.ua); matched != "" {
-			return r.newHit(RuleScannerUserAgent, matched, "user_agent", StatusBlocked)
 		}
 	}
 	escapedPath := req.URL.EscapedPath()
@@ -410,6 +412,13 @@ func (r *Runtime) EvaluateMeta(req *http.Request, ip string) *Hit {
 	if r.rules[RuleCommandInjection] {
 		if matched := commandInjectionPattern.FindString(view.query); matched != "" {
 			return r.newHit(RuleCommandInjection, matched, "query", StatusBlocked)
+		}
+	}
+	// 扫描器 UA 是最后的兜底规则：UA 最容易被伪造，放在高危内容规则之后，
+	// 能让真正的高危载荷拿到自己的定性。
+	if r.rules[RuleScannerUserAgent] {
+		if matched := scannerUserAgentPattern.FindString(view.ua); matched != "" {
+			return r.newHit(RuleScannerUserAgent, matched, "user_agent", StatusBlocked)
 		}
 	}
 	return nil
