@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -34,7 +35,30 @@ const (
 	// time a client reading at streamMinClientRate needs for the data.
 	streamWriteTimeout  = 30 * time.Second
 	streamMinClientRate = 8 << 10 // bytes per second
+	// clientGoneDrainDefault 是客户端断开后继续读上游的默认宽限时间：上游通常
+	// 只差最后一个事件（尤其是 usage），读到底才能按上游返回值计费；超过这个
+	// 时间还没结束就掐断，避免为没人要的请求继续烧上游 token。
+	clientGoneDrainDefault = 30 * time.Second
 )
+
+// clientGoneDrainTimeout 返回本次流在客户端断开后愿意继续等待上游的时间。
+func clientGoneDrainTimeout(info *relaycommon.RelayInfo) time.Duration {
+	if info != nil && info.ClientGoneDrainTimeout > 0 {
+		return info.ClientGoneDrainTimeout
+	}
+	return clientGoneDrainDefault
+}
+
+// discardWriter 吞掉客户端离开之后的写入：写一个已经断开的连接必然失败，
+// 静默成功才能把「客户端走了」和「上游出错」区分开，dataHandler 也能继续
+// 解析 usage 把这次请求正常结算掉。
+type discardWriter struct {
+	gin.ResponseWriter
+}
+
+func (w discardWriter) Write(b []byte) (int, error) { return len(b), nil }
+
+func (w discardWriter) WriteString(s string) (int, error) { return len(s), nil }
 
 func getScannerBufferSize() int {
 	if constant.StreamScannerMaxBufferMB > 0 {
@@ -145,6 +169,9 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 		wg          sync.WaitGroup // 用于等待所有 goroutine 退出
 		cleanupOnce sync.Once
 		stopOnce    sync.Once
+		// upstreamDone 记录上游是否已发过终止事件；客户端离开后靠它判断这次
+		// 上游其实是正常完成的。
+		upstreamDone atomic.Bool
 	)
 
 	stop := func() {
@@ -318,6 +345,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 					return
 				}
 			} else {
+				upstreamDone.Store(true)
 				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
 				logger.LogDebug(c, "received [DONE], stopping scanner")
 				return
@@ -345,9 +373,22 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	case <-stopChan:
 		// EndReason already set by the goroutine that triggered stopChan
 	case <-c.Request.Context().Done():
-		// 客户端断开：立即 cleanup 关闭上游 resp.Body，解除 scanner 阻塞并让上游停止生成，
-		// 避免为已放弃的请求继续消费上游 token。
+		// 客户端断开：上游往往只差最后一个事件（尤其是 usage），所以先不掐断，
+		// 继续把上游读完再结算——否则一次上游正常完成的请求会因为客户端提前
+		// 离开而被记成失败、只能按估算计费。上游迟迟不结束才放弃等待。
 		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, c.Request.Context().Err())
+		// 写一个已经断开的连接必然失败；换成丢弃写入，才能把「客户端走了」
+		// 和「上游出错」区分开，dataHandler 也能继续解析 usage。
+		writeMutex.Lock()
+		c.Writer = discardWriter{ResponseWriter: c.Writer}
+		writeMutex.Unlock()
+		drainTimer := time.NewTimer(clientGoneDrainTimeout(info))
+		select {
+		case <-stopChan:
+		case <-drainTimer.C:
+			logger.LogWarn(c, common.LogText("client gone, upstream did not finish within %s; aborting", clientGoneDrainTimeout(info)))
+		}
+		drainTimer.Stop()
 	}
 
 	cleanup()
@@ -357,6 +398,13 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	if sr.done && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted) &&
 		info.StreamStatus.EndReason == relaycommon.StreamEndReasonClientGone &&
 		errors.Is(info.StreamStatus.EndError, context.Canceled) && !info.StreamStatus.HasErrors() {
+		info.StreamStatus.EndReason = relaycommon.StreamEndReasonDone
+		info.StreamStatus.EndError = nil
+	}
+	// 客户端先走、但上游把终止事件发完了：这次上游是正常完成的，按完成结算，
+	// 否则记录会是 error/client_gone，计费也只能落到估算值上。
+	if upstreamDone.Load() && info.StreamStatus.EndReason == relaycommon.StreamEndReasonClientGone &&
+		!info.StreamStatus.HasErrors() {
 		info.StreamStatus.EndReason = relaycommon.StreamEndReasonDone
 		info.StreamStatus.EndError = nil
 	}

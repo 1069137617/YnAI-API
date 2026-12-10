@@ -307,12 +307,11 @@ func TestStreamScannerHandler_DataWithExtraSpaces(t *testing.T) {
 	assert.Equal(t, "{\"trimmed\":true}", got)
 }
 
-// TestStreamScannerHandler_ClientCancelAbortsUpstreamAndReturns pins the
-// disconnect contract: when the client goes away, the handler must return
-// promptly (all goroutines joined, so the gin.Context can never leak into a
-// pooled reuse), the upstream body must be closed to stop token generation,
-// and no data received after the disconnect may be processed or written.
-func TestStreamScannerHandler_ClientCancelAbortsUpstreamAndReturns(t *testing.T) {
+// TestStreamScannerHandler_ClientGoneDrainsUpstreamToBillingTail 固定新的断开契约：
+// 客户端走了但上游还在收尾时，scanner 继续把上游读完（写回客户端的内容丢弃），
+// 拿到终止事件后按正常完成结算——否则这次请求会被记成 error/client_gone，
+// 计费也只能落到估算值上。
+func TestStreamScannerHandler_ClientGoneDrainsUpstreamToBillingTail(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -328,8 +327,9 @@ func TestStreamScannerHandler_ClientCancelAbortsUpstreamAndReturns(t *testing.T)
 
 	resp := &http.Response{Body: pr}
 	info := &relaycommon.RelayInfo{
-		DisablePing: true,
-		ChannelMeta: &relaycommon.ChannelMeta{},
+		DisablePing:            true,
+		ClientGoneDrainTimeout: 2 * time.Second,
+		ChannelMeta:            &relaycommon.ChannelMeta{},
 	}
 
 	var count atomic.Int64
@@ -357,26 +357,90 @@ func TestStreamScannerHandler_ClientCancelAbortsUpstreamAndReturns(t *testing.T)
 
 	cancel()
 
-	// The handler must return without any further upstream input: cleanup
-	// closes resp.Body, which unblocks the scanner goroutine.
+	// 客户端走了，上游仍能把收尾事件和终止事件发完。
+	_, err = fmt.Fprint(pw, "data: second\n")
+	require.NoError(t, err, "客户端断开不应立刻关掉上游")
+	_, err = fmt.Fprint(pw, "data: [DONE]\n")
+	require.NoError(t, err)
+
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("handler did not return after client disconnect")
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler did not return after upstream finished")
 	}
 
-	// Upstream read side must be closed so the provider stops generating
-	// (and billing) for a request nobody is listening to.
-	_, err = fmt.Fprint(pw, "data: second\n")
-	require.ErrorIs(t, err, io.ErrClosedPipe, "upstream body should be closed after client disconnect")
-
-	assert.Equal(t, int64(1), count.Load(), "no chunk after disconnect should be processed")
+	assert.Equal(t, int64(2), count.Load(), "断开后的上游事件仍要解析，否则 usage 会丢")
 	require.NotNil(t, info.StreamStatus)
-	assert.Equal(t, relaycommon.StreamEndReasonClientGone, info.StreamStatus.EndReason)
+	assert.Equal(t, relaycommon.StreamEndReasonDone, info.StreamStatus.EndReason)
+	assert.Nil(t, info.StreamStatus.EndError)
+	assert.True(t, info.StreamStatus.IsNormalEnd())
+	assert.False(t, info.StreamStatus.HasErrors())
 
+	// 断开之后的数据不再写给客户端。
 	body := recorder.Body.String()
 	assert.Contains(t, body, "first")
 	assert.NotContains(t, body, "second")
+}
+
+// TestStreamScannerHandler_ClientGoneAbortsStalledUpstream 固定另一端：上游自己也
+// 卡住时不能无限等，宽限期一到就掐断，保持 client_gone 语义，也不继续烧上游 token。
+func TestStreamScannerHandler_ClientGoneAbortsStalledUpstream(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	pr, pw := io.Pipe()
+	t.Cleanup(func() {
+		_ = pr.Close()
+		_ = pw.Close()
+	})
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(ctx)
+
+	resp := &http.Response{Body: pr}
+	info := &relaycommon.RelayInfo{
+		DisablePing:            true,
+		ClientGoneDrainTimeout: 150 * time.Millisecond,
+		ChannelMeta:            &relaycommon.ChannelMeta{},
+	}
+
+	var count atomic.Int64
+	firstHandled := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		StreamScannerHandler(c, resp, info, func(data string, sr *StreamResult) {
+			count.Add(1)
+			_ = StringData(c, data)
+			if data == "first" {
+				close(firstHandled)
+			}
+		})
+		close(done)
+	}()
+
+	_, err := fmt.Fprint(pw, "data: first\n")
+	require.NoError(t, err)
+
+	select {
+	case <-firstHandled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for first chunk")
+	}
+
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("handler did not return after the drain window")
+	}
+
+	require.NotNil(t, info.StreamStatus)
+	assert.Equal(t, relaycommon.StreamEndReasonClientGone, info.StreamStatus.EndReason)
+	assert.Equal(t, int64(1), count.Load(), "只处理断开前的那一条")
+	_, err = fmt.Fprint(pw, "data: late\n")
+	require.ErrorIs(t, err, io.ErrClosedPipe, "宽限期结束后必须关掉上游")
 }
 
 // ---------- Ping tests ----------
