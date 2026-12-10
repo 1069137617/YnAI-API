@@ -107,7 +107,7 @@ export function ModelCacheHitBadge(props: {
     }
     setLoading(true)
     setFailed(false)
-    getPerfCacheHit(props.modelName, CACHE_HIT_HOURS)
+    return getPerfCacheHit(props.modelName, CACHE_HIT_HOURS)
       .then(requireServerSuccess)
       .then((response) => {
         setPayload(response.data)
@@ -128,7 +128,57 @@ export function ModelCacheHitBadge(props: {
   const avgHitRate = payload?.avg_hit_rate ?? 0
   // 序列已铺到当前半小时；最后一项就是最近一次统计（无请求时沿用上一次的值）。
   const series = payload?.series ?? []
-  const latestHitRate = series[series.length - 1]?.hit_rate ?? 0
+  const latestHitRate = series.at(-1)?.hit_rate ?? 0
+
+  let body
+  if (loading) {
+    body = (
+      <div className='text-muted-foreground flex h-24 items-center justify-center text-xs'>
+        {t('Loading')}
+      </div>
+    )
+  } else if (failed) {
+    body = (
+      <div className='text-muted-foreground flex h-24 items-center justify-center text-xs'>
+        {t('Failed to load')}
+      </div>
+    )
+  } else if (!hasData) {
+    body = (
+      <div className='flex h-24 flex-col items-center justify-center gap-1 text-center'>
+        <span className='text-sm font-medium'>
+          {t('No cache statistics yet')}
+        </span>
+        <span className='text-muted-foreground text-[11px]'>
+          {t('Statistics every 30 minutes')}
+        </span>
+      </div>
+    )
+  } else {
+    body = (
+      <>
+        <div className='flex items-end gap-2'>
+          <span className='font-mono text-2xl leading-none font-semibold tabular-nums'>
+            {formatRate(avgHitRate)}
+          </span>
+          <span className='text-muted-foreground pb-0.5 text-[11px]'>
+            {t('Latest statistic')}{' '}
+            <span className='text-foreground font-mono font-semibold'>
+              {formatRate(latestHitRate)}
+            </span>
+          </span>
+        </div>
+        <CacheHitBars series={payload?.series ?? []} />
+        {/* 这句话里的 1 万 token 与后端 controller/perf_cache_hit.go 的 cacheHitMinInputTokens 一致。 */}
+        <p className='text-muted-foreground text-[10px] leading-4'>
+          {t(
+            'Statistics every 30 minutes; idle half hours reuse the previous value.'
+          )}{' '}
+          {t('Requests with fewer than 10,000 input tokens are not counted.')}
+        </p>
+      </>
+    )
+  }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -157,44 +207,7 @@ export function ModelCacheHitBadge(props: {
             </span>
           </div>
 
-          {loading ? (
-            <div className='text-muted-foreground flex h-24 items-center justify-center text-xs'>
-              {t('Loading')}
-            </div>
-          ) : failed ? (
-            <div className='text-muted-foreground flex h-24 items-center justify-center text-xs'>
-              {t('Failed to load')}
-            </div>
-          ) : !hasData ? (
-            <div className='flex h-24 flex-col items-center justify-center gap-1 text-center'>
-              <span className='text-sm font-medium'>
-                {t('No cache statistics yet')}
-              </span>
-              <span className='text-muted-foreground text-[11px]'>
-                {t('Statistics every 30 minutes')}
-              </span>
-            </div>
-          ) : (
-            <>
-              <div className='flex items-end gap-2'>
-                <span className='font-mono text-2xl leading-none font-semibold tabular-nums'>
-                  {formatRate(avgHitRate)}
-                </span>
-                <span className='text-muted-foreground pb-0.5 text-[11px]'>
-                  {t('Latest statistic')}{' '}
-                  <span className='text-foreground font-mono font-semibold'>
-                    {formatRate(latestHitRate)}
-                  </span>
-                </span>
-              </div>
-              <CacheHitBars series={payload?.series ?? []} />
-              <p className='text-muted-foreground text-[10px] leading-4'>
-                {t(
-                  'Statistics every 30 minutes; idle half hours reuse the previous value.'
-                )}
-              </p>
-            </>
-          )}
+          {body}
         </div>
       </PopoverContent>
     </Popover>

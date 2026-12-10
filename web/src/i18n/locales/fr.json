@@ -134,6 +134,7 @@
     "Request details": "Détails de la requête",
     "Requests matched by the WAF, newest first. Records are kept for the retention period set above.": "Requêtes correspondant au WAF, les plus récentes en premier. Les enregistrements sont conservés pendant la durée définie ci-dessus.",
     "Requests per window": "Requêtes par fenêtre",
+    "Requests with fewer than 10,000 input tokens are not counted.": "Les requêtes de moins de 10 000 jetons d'entrée ne sont pas comptées.",
     "Rule name": "Nom de la règle",
     "Rules that inspect the path, query, headers, body or client IP and block or monitor the request.": "Règles qui inspectent le chemin, la requête, les en-têtes, le corps ou l'IP client et bloquent ou surveillent la requête.",
     "Scanner User-Agent": "User-Agent de scanner",

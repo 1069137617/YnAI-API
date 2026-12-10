@@ -134,6 +134,7 @@
     "Request details": "请求详情",
     "Requests matched by the WAF, newest first. Records are kept for the retention period set above.": "WAF 命中的请求，最新的在前。记录按上方设置的保留期保存。",
     "Requests per window": "每窗口请求数",
+    "Requests with fewer than 10,000 input tokens are not counted.": "输入少于 1 万 token 的请求不计入",
     "Rule name": "规则名称",
     "Rules that inspect the path, query, headers, body or client IP and block or monitor the request.": "检查路径、查询、请求头、正文或客户端 IP，并拦截或记录请求。",
     "Scanner User-Agent": "扫描器 User-Agent",

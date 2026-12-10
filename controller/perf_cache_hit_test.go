@@ -36,18 +36,18 @@ func TestBuildCacheHitResultWithoutSamples(t *testing.T) {
 func TestBuildCacheHitResultCarriesForwardIdleBuckets(t *testing.T) {
 	base := int64(1800 * 1000)
 	samples := []model.CacheHitSample{
-		{CreatedAt: base + 10, ReadTokens: 100, InputTokens: 200},
-		{CreatedAt: base + 2*1800 + 10, ReadTokens: 300, InputTokens: 300},
+		{CreatedAt: base + 10, ReadTokens: 5000, InputTokens: 10000},
+		{CreatedAt: base + 2*1800 + 10, ReadTokens: 30000, InputTokens: 30000},
 	}
 	endTs := base + 3*1800 + 100
 
 	result := buildCacheHitResult("m", samples, endTs)
 
 	require.True(t, result.HasData)
-	// 命中率按 token 加权：(100+300)/(200+300)
-	require.InDelta(t, 80, result.AvgHitRate, 0.001)
-	require.Equal(t, int64(400), result.HitTokens)
-	require.Equal(t, int64(500), result.InputTokens)
+	// 命中率按 token 加权：(5000+30000)/(10000+30000)
+	require.InDelta(t, 87.5, result.AvgHitRate, 0.001)
+	require.Equal(t, int64(35000), result.HitTokens)
+	require.Equal(t, int64(40000), result.InputTokens)
 	require.Len(t, result.Series, 4)
 
 	require.False(t, result.Series[0].Carried)
@@ -56,7 +56,7 @@ func TestBuildCacheHitResultCarriesForwardIdleBuckets(t *testing.T) {
 	// 中间空档沿用上一次统计
 	require.True(t, result.Series[1].Carried)
 	require.InDelta(t, 50, result.Series[1].HitRate, 0.001)
-	require.Equal(t, int64(200), result.Series[1].InputTokens)
+	require.Equal(t, int64(10000), result.Series[1].InputTokens)
 
 	require.False(t, result.Series[2].Carried)
 	require.InDelta(t, 100, result.Series[2].HitRate, 0.001)
@@ -69,23 +69,38 @@ func TestBuildCacheHitResultCarriesForwardIdleBuckets(t *testing.T) {
 func TestBuildCacheHitResultClampsHitAboveInput(t *testing.T) {
 	base := int64(1800 * 1000)
 	samples := []model.CacheHitSample{
-		{CreatedAt: base + 1, ReadTokens: 900, InputTokens: 100},
+		{CreatedAt: base + 1, ReadTokens: 20000, InputTokens: 10000},
 	}
 
 	result := buildCacheHitResult("m", samples, base+60)
 
 	require.True(t, result.HasData)
 	require.InDelta(t, 100, result.AvgHitRate, 0.001)
-	require.Equal(t, int64(100), result.HitTokens)
+	require.Equal(t, int64(10000), result.HitTokens)
 }
 
-func TestBuildCacheHitResultSkipsSamplesWithoutInput(t *testing.T) {
+// 输入不足 1 万 token 的小请求不参与统计：它们只要命中几个 token 就能把
+// 命中率拉高或拉低几十个百分点。
+func TestBuildCacheHitResultSkipsSmallRequests(t *testing.T) {
 	base := int64(1800 * 1000)
 	samples := []model.CacheHitSample{
 		{CreatedAt: base + 1, ReadTokens: 50, InputTokens: 0},
+		{CreatedAt: base + 2, ReadTokens: 3000, InputTokens: 9999},
 	}
 
 	result := buildCacheHitResult("m", samples, base+60)
 
 	require.False(t, result.HasData)
+	require.Zero(t, result.InputTokens)
+
+	// 正好 1 万 token 的请求计入，且小请求的命中 token 不混进来。
+	samples = append(samples, model.CacheHitSample{
+		CreatedAt: base + 3, ReadTokens: 4000, InputTokens: 10000,
+	})
+	result = buildCacheHitResult("m", samples, base+60)
+
+	require.True(t, result.HasData)
+	require.Equal(t, int64(4000), result.HitTokens)
+	require.Equal(t, int64(10000), result.InputTokens)
+	require.InDelta(t, 40, result.AvgHitRate, 0.001)
 }

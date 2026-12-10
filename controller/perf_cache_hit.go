@@ -36,6 +36,11 @@ const cacheHitBucketSeconds int64 = 1800
 // cacheHitMaxHours 限制单次查询的窗口，避免一次扫太多日志。
 const cacheHitMaxHours = 24 * 7
 
+// cacheHitMinInputTokens 是纳入统计的最小输入 token 数。输入只有几十个 token
+// 的请求，多命中 1 个 token 就能让命中率跳动几十个百分点，混进来只会让曲线
+// 失去参考价值，所以这类小请求直接不计入。
+const cacheHitMinInputTokens int64 = 10000
+
 type CacheHitPoint struct {
 	Ts          int64   `json:"ts"`
 	HitRate     float64 `json:"hit_rate"`
@@ -89,7 +94,8 @@ func GetPerfCacheHitRate(c *gin.Context) {
 }
 
 // buildCacheHitResult 把逐条日志样本压成半小时序列。
-// 平均命中率按 token 加权，等于全部命中 token 除以全部输入 token。
+// 平均命中率按 token 加权，等于全部命中 token 除以全部输入 token；
+// 输入少于 cacheHitMinInputTokens 的小请求不参与统计。
 func buildCacheHitResult(modelName string, samples []model.CacheHitSample, endTs int64) CacheHitResult {
 	type tokens struct {
 		hit   int64
@@ -98,7 +104,7 @@ func buildCacheHitResult(modelName string, samples []model.CacheHitSample, endTs
 
 	buckets := make(map[int64]tokens, len(samples))
 	for _, sample := range samples {
-		if sample.InputTokens <= 0 {
+		if sample.InputTokens < cacheHitMinInputTokens {
 			continue
 		}
 		hit := sample.ReadTokens

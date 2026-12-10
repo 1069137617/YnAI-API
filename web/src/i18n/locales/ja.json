@@ -134,6 +134,7 @@
     "Request details": "リクエストの詳細",
     "Requests matched by the WAF, newest first. Records are kept for the retention period set above.": "WAF が一致したリクエストを新しい順に表示します。記録は上で設定した保持期間保存されます。",
     "Requests per window": "ウィンドウあたりのリクエスト数",
+    "Requests with fewer than 10,000 input tokens are not counted.": "入力トークンが 1 万未満のリクエストは集計されません。",
     "Rule name": "ルール名",
     "Rules that inspect the path, query, headers, body or client IP and block or monitor the request.": "パス、クエリ、ヘッダー、ボディ、クライアント IP を検査し、リクエストをブロックまたは記録するルールです。",
     "Scanner User-Agent": "スキャナーの User-Agent",

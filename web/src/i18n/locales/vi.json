@@ -134,6 +134,7 @@
     "Request details": "Chi tiết yêu cầu",
     "Requests matched by the WAF, newest first. Records are kept for the retention period set above.": "Yêu cầu khớp WAF, mới nhất trước. Bản ghi được lưu theo thời hạn đặt ở trên.",
     "Requests per window": "Số yêu cầu mỗi cửa sổ",
+    "Requests with fewer than 10,000 input tokens are not counted.": "Các yêu cầu có dưới 10.000 token đầu vào không được tính.",
     "Rule name": "Tên quy tắc",
     "Rules that inspect the path, query, headers, body or client IP and block or monitor the request.": "Quy tắc kiểm tra đường dẫn, truy vấn, header, nội dung hoặc IP máy khách và chặn hay ghi nhận yêu cầu.",
     "Scanner User-Agent": "User-Agent của công cụ quét",
