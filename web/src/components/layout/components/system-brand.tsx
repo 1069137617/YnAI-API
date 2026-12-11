@@ -24,6 +24,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { cn } from '@/lib/utils'
@@ -48,10 +49,14 @@ type SystemBrandProps = {
 export function SystemBrand(props: SystemBrandProps) {
   const { t } = useTranslation()
   const { status } = useStatus()
-  const { logo } = useSystemConfig()
+  const { logo, systemName, brandReady, loading } = useSystemConfig()
 
   const variant = props.variant ?? 'sidebar'
-  const name = status?.system_name || props.defaultName || 'New API'
+  // 品牌还没落定（首访且页面没被服务端注入）时先画骨架，别先渲染默认站点名
+  // 和默认 logo，否则加载期间会闪一下上游默认品牌。
+  const brandPending = loading && !brandReady && !status?.system_name
+  const displayName = status?.system_name || systemName || props.defaultName
+  const displayLogo = status?.logo || logo
   const version =
     status?.version || props.defaultVersion || t('Unknown version')
 
@@ -66,13 +71,21 @@ export function SystemBrand(props: SystemBrandProps) {
         )}
       >
         <div className='flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-md'>
-          <img
-            src={logo}
-            alt={t('Logo')}
-            className='size-full rounded-md object-cover'
-          />
+          {brandPending ? (
+            <Skeleton className='size-full rounded-md' />
+          ) : (
+            <img
+              src={displayLogo}
+              alt={t('Logo')}
+              className='size-full rounded-md object-cover'
+            />
+          )}
         </div>
-        <span className='max-w-[12rem] truncate'>{name}</span>
+        {brandPending ? (
+          <Skeleton className='h-3.5 w-20' />
+        ) : (
+          <span className='max-w-[12rem] truncate'>{displayName}</span>
+        )}
       </Link>
     )
   }
@@ -86,14 +99,22 @@ export function SystemBrand(props: SystemBrandProps) {
           render={<div />}
         >
           <div className='flex aspect-square size-8 items-center justify-center overflow-hidden rounded-lg'>
-            <img
-              src={logo}
-              alt={t('Logo')}
-              className='size-full rounded-lg object-cover'
-            />
+            {brandPending ? (
+              <Skeleton className='size-full rounded-lg' />
+            ) : (
+              <img
+                src={displayLogo}
+                alt={t('Logo')}
+                className='size-full rounded-lg object-cover'
+              />
+            )}
           </div>
           <div className='grid flex-1 text-start text-sm leading-tight group-data-[collapsible=icon]:hidden'>
-            <span className='truncate font-semibold'>{name}</span>
+            {brandPending ? (
+              <Skeleton className='h-3.5 w-24' />
+            ) : (
+              <span className='truncate font-semibold'>{displayName}</span>
+            )}
             <span className='truncate text-xs'>{version}</span>
           </div>
         </SidebarMenuButton>

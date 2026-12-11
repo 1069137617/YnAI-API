@@ -131,12 +131,59 @@ func ServeFrontendFiles(frontendFS static.ServeFileSystem) gin.HandlerFunc {
 	}
 }
 
+// indexPageBrandMarker 是 web/index.html 在 <head> 里留的占位注释。首页返回
+// 前会把它换成一段同步脚本，页面一解析就能拿到真实的站点名与 logo；否则前端
+// 要等 /api/status 回来才替换，先画出来的默认站点名和默认 logo 会闪一下。
+const indexPageBrandMarker = "<!--YNAI_BRAND_BOOT-->"
+
+// injectedIndexPage 是「构建产物 + 某个品牌」的一次注入结果，附带按注入内容
+// 算出的弱 ETag。品牌只在后台改系统设置时变化，条目数极少。
+type injectedIndexPage struct {
+	page []byte
+	etag string
+}
+
+var injectedIndexPages sync.Map
+
+// injectIndexBrand 把品牌快照注入首页，并复用同一品牌键的注入结果。
+// 页面里没有占位注释（测试里的假页面）或品牌为空时原样返回。
+func injectIndexBrand(indexPage []byte, etag string) ([]byte, string) {
+	name, logo := common.SystemName, common.Logo
+	if (name == "" && logo == "") ||
+		!bytes.Contains(indexPage, []byte(indexPageBrandMarker)) {
+		return indexPage, etag
+	}
+	key := etag + "\x00" + name + "\x00" + logo
+	if value, ok := injectedIndexPages.Load(key); ok {
+		entry := value.(*injectedIndexPage)
+		return entry.page, entry.etag
+	}
+	// common.Marshal 会把 < > & 转义成 \u003c 形式，写进 <script> 里是安全的。
+	payload, err := common.Marshal(struct {
+		SystemName string `json:"systemName"`
+		Logo       string `json:"logo"`
+	}{SystemName: name, Logo: logo})
+	if err != nil {
+		return indexPage, etag
+	}
+	script := append([]byte("<script>window.__YNAI_BRAND__="), payload...)
+	script = append(script, []byte(";</script>")...)
+	entry := &injectedIndexPage{
+		page: bytes.Replace(indexPage, []byte(indexPageBrandMarker), script, 1),
+		etag: common.ETagFor("web-index-brand", key),
+	}
+	value, _ := injectedIndexPages.LoadOrStore(key, entry)
+	injected := value.(*injectedIndexPage)
+	return injected.page, injected.etag
+}
+
 // ServeFrontendIndexPage 为客户端路由提供控制台外壳页。该页面是一份
 // 构建产物：进程生命周期内内容不变，每次部署后才会变化。
 // no-cache 让浏览器在每次导航时都重新校验，
 // 由内容派生的弱 ETag 则让这些校验返回空的 304，
 // 而不必重新下发整个文档。
 func ServeFrontendIndexPage(c *gin.Context, indexPage []byte, etag string) {
+	indexPage, etag = injectIndexBrand(indexPage, etag)
 	header := c.Writer.Header()
 	header.Set("Cache-Control", "no-cache")
 	header.Set("ETag", etag)

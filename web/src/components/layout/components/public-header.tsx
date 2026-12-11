@@ -87,6 +87,7 @@ export function PublicHeader(props: PublicHeaderProps) {
     systemName,
     logo: systemLogo,
     loading,
+    brandReady,
     logoLoaded,
   } = useSystemConfig()
   const dynamicLinks = useTopNavLinks()
@@ -96,6 +97,8 @@ export function PublicHeader(props: PublicHeaderProps) {
 
   const user = auth.user
   const isAuthenticated = !!user
+  // 品牌还没落定时先画骨架，避免先渲染默认站点名再被替换。
+  const brandPending = !customSiteName && loading && !brandReady
   const displaySiteName = customSiteName || systemName
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
 
@@ -225,9 +228,9 @@ export function PublicHeader(props: PublicHeaderProps) {
                 </div>
                 <span
                   className='max-w-48 truncate text-sm font-semibold tracking-tight'
-                  title={displaySiteName}
+                  title={displaySiteName || undefined}
                 >
-                  {loading ? (
+                  {brandPending ? (
                     <Skeleton className='h-4 w-16' />
                   ) : (
                     displaySiteName

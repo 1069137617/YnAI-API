@@ -60,8 +60,14 @@ function preloadImage(
 export function useSystemConfig(options: UseSystemConfigOptions = {}) {
   const { autoLoad = false } = options
   const queryClient = useQueryClient()
-  const { config, loading, loadedLogoUrl, setLoadedLogoUrl, setLoading } =
-    useSystemConfigStore()
+  const {
+    config,
+    loading,
+    brandReady,
+    loadedLogoUrl,
+    setLoadedLogoUrl,
+    setLoading,
+  } = useSystemConfigStore()
 
   // Load config from backend via the shared `/api/status` cache.
   // `ensureStatus` writes the mapped config into this store itself, so there is
@@ -111,6 +117,7 @@ export function useSystemConfig(options: UseSystemConfigOptions = {}) {
   return {
     ...config,
     loading,
+    brandReady,
     logoLoaded: config.logo === loadedLogoUrl && !!loadedLogoUrl,
   }
 }

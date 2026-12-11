@@ -8,6 +8,10 @@
     <!-- Primary Meta Tags -->
     <title>New API</title>
     <meta name="title" content="New API" />
+    <!-- 首屏品牌占位：服务端在返回 HTML 前把它换成站点名与 logo 的同步脚本，
+         避免先渲染默认站点名和默认 logo 再被 /api/status 替换（见
+         middleware/frontend_static.go 的 injectIndexBrand）。 -->
+    <!--YNAI_BRAND_BOOT-->
     <meta
       name="description"
       content="Unified AI API gateway and admin dashboard."

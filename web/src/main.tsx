@@ -21,6 +21,11 @@ import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import ReactDOM from 'react-dom/client'
 
+import {
+  applyBootBrandToDom,
+  applySystemNameToDom,
+  readBootBrand,
+} from '@/lib/brand-boot'
 import { installBuildMetadata } from '@/lib/build-metadata'
 import { applyFaviconToDom } from '@/lib/dom-utils'
 import '@/lib/dayjs'
@@ -67,21 +72,24 @@ const rootElement = document.querySelector<HTMLElement>('#root')
 if (!rootElement) {
   throw new Error('Root element not found')
 }
-// Set document.title and favicon from cached status, then refresh from network
+// Set document.title and favicon from the server-injected brand, then from the
+// cached status, then refresh from network.
 ;(function initSystemBranding() {
   try {
     if (typeof window === 'undefined' || typeof document === 'undefined') return
-    const apply = (name: string) => {
-      document.title = name
-      const metaTitle = document.querySelector(
-        'meta[name="title"]'
-      ) as HTMLMetaElement | null
-      if (metaTitle) metaTitle.setAttribute('content', name)
-    }
-    // Cache-first
+
+    // 服务端注入的品牌比本地缓存新（换站点名/logo 后刷新就该立刻生效）。
+    const bootBrand = readBootBrand()
+    if (bootBrand) applyBootBrandToDom(bootBrand)
+
+    // Cache-first fallback
     const cached = readCachedStatus()
-    if (cached?.system_name) apply(cached.system_name as string)
-    if (cached?.logo) applyFaviconToDom(cached.logo as string)
+    if (!bootBrand?.systemName && cached?.system_name) {
+      applySystemNameToDom(cached.system_name as string)
+    }
+    if (!bootBrand?.logo && cached?.logo) {
+      applyFaviconToDom(cached.logo as string)
+    }
 
     // Background refresh through the shared cache. This primes ['status']
     // before React mounts, so the root guard and every status consumer reuse
@@ -90,7 +98,7 @@ if (!rootElement) {
     queryClient
       .ensureQueryData(statusQueryOptions)
       .then((s) => {
-        if (s?.system_name) apply(s.system_name as string)
+        if (s?.system_name) applySystemNameToDom(s.system_name as string)
         if (s?.logo) applyFaviconToDom(s.logo as string)
       })
       .catch(() => {

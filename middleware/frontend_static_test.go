@@ -218,3 +218,50 @@ func TestServeFrontendIndexPageNotModifiedSurvivesGzipMiddleware(t *testing.T) {
 	assert.Equal(t, etag, response.Header.Get("ETag"))
 	assert.Equal(t, "Accept-Encoding", response.Header.Get("Vary"))
 }
+
+// 首页在返回前把服务端品牌注入 <head>，浏览器一解析就有真实站点名和 logo，
+// 不用等 /api/status 回来再把默认品牌替换掉。
+func TestServeFrontendIndexPageInjectsBrand(t *testing.T) {
+	previousName, previousLogo := common.SystemName, common.Logo
+	t.Cleanup(func() {
+		common.SystemName, common.Logo = previousName, previousLogo
+	})
+	common.SystemName, common.Logo = "Test Gateway", "https://cdn.example/logo.svg"
+
+	gin.SetMode(gin.TestMode)
+	page := []byte("<html><head><title>New API</title>" + indexPageBrandMarker + "</head></html>")
+	baseETag := common.ETagFor("web-index-test", string(page))
+	router := gin.New()
+	router.GET("/", func(c *gin.Context) { ServeFrontendIndexPage(c, page, baseETag) })
+
+	recorder := performFrontendRequest(router, http.MethodGet, "/", "")
+	require.Equal(t, http.StatusOK, recorder.Code)
+	body := recorder.Body.String()
+	assert.NotContains(t, body, indexPageBrandMarker, "占位注释要被换掉")
+	assert.Contains(t, body, `<script>window.__YNAI_BRAND__={"systemName":"Test Gateway","logo":"https://cdn.example/logo.svg"};</script>`)
+
+	etag := recorder.Header().Get("ETag")
+	require.NotEmpty(t, etag)
+	assert.NotEqual(t, baseETag, etag, "注入内容变了，ETag 必须跟着变")
+
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Header.Set("If-None-Match", etag)
+	conditional := httptest.NewRecorder()
+	router.ServeHTTP(conditional, request)
+	assert.Equal(t, http.StatusNotModified, conditional.Code)
+	assert.Empty(t, conditional.Body.Bytes())
+}
+
+// 页面里没有占位注释（例如测试替身）时保持原样，不能凭空改内容或 ETag。
+func TestServeFrontendIndexPageWithoutMarkerKeepsBytes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	page := []byte("dashboard")
+	baseETag := common.ETagFor("web-index-test", string(page))
+	router := gin.New()
+	router.GET("/", func(c *gin.Context) { ServeFrontendIndexPage(c, page, baseETag) })
+
+	recorder := performFrontendRequest(router, http.MethodGet, "/", "")
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, "dashboard", recorder.Body.String())
+	assert.Equal(t, baseETag, recorder.Header().Get("ETag"))
+}
