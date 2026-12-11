@@ -166,25 +166,32 @@ func noteWAFAttack(hit *waf.Hit, ip, path string) {
 	}
 }
 
-// abortWAFRequest 用命中给出的状态码中断请求并返回统一报文。
+// abortWAFRequest 用命中给出的状态码中断请求并返回统一报文。对外只回一个请求 ID，
+// 不带拦截类型、规则名、规则 ID 或错误码：这些细节留在服务端命中记录里，避免把
+// 规则反馈送给攻击者用于探测和绕过。
 func abortWAFRequest(c *gin.Context, hit *waf.Hit) {
-	c.Header("X-WAF-Rule", hit.RuleID)
+	// Retry-After 是 429 退避的标准语义，只表达「多久之后可以再试」，
+	// 不涉及拦截类型，因此保留。
 	if hit.RetryAfter > 0 {
 		c.Header("Retry-After", strconv.Itoa(hit.RetryAfter))
 	}
+	// 请求 ID 由 RequestId 中间件提前写入上下文；取不到时保持空字符串，
+	// 不在这里临时生成，以免与访问日志里的 ID 对不上。
+	requestID := c.GetString(common.RequestIdKey)
 	if wantsWAFJSON(c.Request) {
 		c.AbortWithStatusJSON(hit.Status, gin.H{
-			"success": false,
-			"message": "Request blocked by WAF",
-			"error": gin.H{
-				"message": "Request blocked by WAF",
-				"type":    "waf_blocked",
-				"code":    "waf_" + hit.RuleID,
-			},
+			"success":    false,
+			"message":    "Request blocked",
+			"request_id": requestID,
 		})
 		return
 	}
-	c.String(hit.Status, "Request blocked by WAF\n")
+	if requestID == "" {
+		c.String(hit.Status, "Request blocked.\n")
+		c.Abort()
+		return
+	}
+	c.String(hit.Status, "Request blocked. Request id: "+requestID+"\n")
 	c.Abort()
 }
 

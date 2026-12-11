@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/waf"
 	"github.com/gin-gonic/gin"
@@ -54,6 +55,28 @@ func serveWAFRequest(t *testing.T, method, target, remoteAddr, userAgent string)
 	engine.Use(WAF())
 	engine.Handle(method, target, func(c *gin.Context) {
 		// 201 用来区分「业务真实响应」与 WAF 判决码 403，避免两者撞车。
+		c.String(http.StatusCreated, "ok")
+	})
+	request := httptest.NewRequest(method, target, nil)
+	request.RemoteAddr = remoteAddr
+	request.Header.Set("User-Agent", userAgent)
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, request)
+	return recorder
+}
+
+// serveWAFRequestWithRequestId 在 WAF 之前按生产顺序注入固定请求 ID，
+// 用来校验拦截报文里回给客户端的请求 ID。
+func serveWAFRequestWithRequestId(t *testing.T, method, target, remoteAddr, userAgent, requestId string) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		c.Set(common.RequestIdKey, requestId)
+		c.Next()
+	})
+	engine.Use(WAF())
+	engine.Handle(method, target, func(c *gin.Context) {
 		c.String(http.StatusCreated, "ok")
 	})
 	request := httptest.NewRequest(method, target, nil)
@@ -178,8 +201,10 @@ func TestWAFAutoBanBlocksFollowingRequests(t *testing.T) {
 
 	blocked := serveWAFRequest(t, http.MethodGet, "/api/status", ip+":5555", "sqlmap/1.7")
 	assert.Equal(t, http.StatusForbidden, blocked.Code)
-	assert.Equal(t, waf.RuleAutoBan, blocked.Header().Get("X-WAF-Rule"))
+	assert.Empty(t, blocked.Header().Get("X-WAF-Rule"), "拦截响应不得再暴露规则头")
 	assert.Positive(t, blocked.Header().Get("Retry-After"))
+	// 封禁报文同样只回请求 ID：这里没有挂 RequestId 中间件，所以给空字符串，不编造。
+	assert.Contains(t, blocked.Body.String(), `"request_id":""`)
 	assert.Len(t, *recorded, 2, "封禁期内的请求不写拦截记录")
 
 	bans := runtime.Bans(time.Now())
@@ -203,8 +228,37 @@ func TestWAFPageBlockStillRecords(t *testing.T) {
 	recorder := serveWAFRequest(t, http.MethodGet, "/.env", "203.0.113.46:5555", "Mozilla/5.0")
 
 	require.Equal(t, http.StatusForbidden, recorder.Code)
-	assert.Equal(t, "Request blocked by WAF\n", recorder.Body.String(), "页面路径给纯文本报文")
+	assert.Equal(t, "Request blocked.\n", recorder.Body.String(), "页面路径给纯文本报文，无请求 ID 时不带 ID 尾巴")
 	require.Len(t, *recorded, 1)
 	assert.Equal(t, waf.RuleProbePath, (*recorded)[0].RuleId)
 	assert.Equal(t, http.StatusForbidden, (*recorded)[0].Status)
+}
+
+// 拦截报文只回请求 ID：响应头、JSON 正文和纯文本正文都不得出现规则 ID 或拦截类别。
+func TestWAFBlockResponseHidesRule(t *testing.T) {
+	previousCapture := wafBodyCapture
+	wafBodyCapture = func(_ http.ResponseWriter, _ *http.Request) *waf.CapturedBody { return nil }
+	t.Cleanup(func() { wafBodyCapture = previousCapture })
+
+	_, _ = wafTestRuntime(t, waf.Config{
+		Enabled: true,
+		Mode:    waf.ModeBlock,
+	})
+
+	const requestId = "request-id-abc123"
+
+	jsonRecorder := serveWAFRequestWithRequestId(t, http.MethodGet, "/api/status", "203.0.113.47:5555", "sqlmap/1.7", requestId)
+	require.Equal(t, http.StatusForbidden, jsonRecorder.Code)
+	assert.Empty(t, jsonRecorder.Header().Get("X-WAF-Rule"), "不得再回规则响应头")
+	jsonBody := jsonRecorder.Body.String()
+	assert.Contains(t, jsonBody, `"request_id":"`+requestId+`"`, "JSON 报文要带上下文里的请求 ID")
+	assert.NotContains(t, jsonBody, waf.RuleScannerUserAgent, "JSON 报文不得含规则 ID")
+	assert.NotContains(t, jsonBody, `"error"`, "不再返回 error 对象")
+	assert.NotContains(t, jsonBody, "waf_", "JSON 报文不得含 waf_ 错误码")
+
+	textRecorder := serveWAFRequestWithRequestId(t, http.MethodGet, "/.env", "203.0.113.48:5555", "Mozilla/5.0", requestId)
+	require.Equal(t, http.StatusForbidden, textRecorder.Code)
+	assert.Empty(t, textRecorder.Header().Get("X-WAF-Rule"))
+	assert.Equal(t, "Request blocked. Request id: "+requestId+"\n", textRecorder.Body.String())
+	assert.NotContains(t, textRecorder.Body.String(), waf.RuleProbePath, "纯文本报文不得含规则 ID")
 }
