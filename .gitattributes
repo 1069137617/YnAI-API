@@ -4,6 +4,11 @@
 # Go files
 *.go text eol=lf
 
+# Build inputs
+# VERSION 会用 $(cat VERSION) 写进二进制和前端构建信息，
+# 归档成 CRLF 会让版本号带上 \r（/api/status 里能直接看到）。
+VERSION text eol=lf
+
 # Config files
 *.json text eol=lf
 *.yaml text eol=lf
