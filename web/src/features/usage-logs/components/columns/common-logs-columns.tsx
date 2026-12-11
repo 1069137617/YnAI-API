@@ -58,6 +58,9 @@ import type { UsageLog } from '../../data/schema'
 import {
   formatModelName,
   decodeBillingExprB64,
+  formatCacheHitRate,
+  getCacheHitRateVariant,
+  getLogCacheHitStat,
   getLogDurationSeconds,
   getLogThroughput,
   getTieredBillingSummary,
@@ -749,6 +752,8 @@ export function useCommonLogsColumns(
           const cacheWriteTokens = hasSplitCache
             ? cacheWrite5m + cacheWrite1h
             : other?.cache_creation_tokens || 0
+          const cacheHit = getLogCacheHitStat(log, other)
+          const cacheHitVariant = getCacheHitRateVariant(cacheHit?.hitRate ?? 0)
 
           return (
             <div className='flex flex-col gap-0.5'>
@@ -768,6 +773,27 @@ export function useCommonLogsColumns(
                       ↑ {cacheWriteTokens.toLocaleString()}
                     </span>
                   )}
+                </div>
+              )}
+              {cacheHit && (
+                <div className='flex items-center gap-1 text-[11px]'>
+                  <span className='text-muted-foreground/60'>
+                    {t('Cache hit rate')}
+                  </span>
+                  <StatusBadge
+                    label={formatCacheHitRate(cacheHit.hitRate)}
+                    variant={cacheHitVariant}
+                    size='sm'
+                    copyable={false}
+                    // 沿用项目里 bg-*/10 的浅底胶囊样式，对齐日志里的状态标记。
+                    className={cn(
+                      'px-1.5 font-mono tabular-nums',
+                      cacheHitVariant === 'success' && 'bg-success/10',
+                      cacheHitVariant === 'warning' && 'bg-warning/10',
+                      cacheHitVariant === 'neutral' && 'bg-muted'
+                    )}
+                    title={`${cacheHit.hitTokens.toLocaleString()} / ${cacheHit.inputTokens.toLocaleString()}`}
+                  />
                 </div>
               )}
             </div>

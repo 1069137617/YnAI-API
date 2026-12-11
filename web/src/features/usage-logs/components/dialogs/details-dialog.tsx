@@ -80,6 +80,8 @@ import {
   getParamOverrideActionLabel,
   parseAuditLine,
   decodeBillingExprB64,
+  formatCacheHitRate,
+  getLogCacheHitStat,
   getTieredBillingSummary,
   hasAnyCacheTokens,
   isViolationFeeLog,
@@ -438,6 +440,14 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
     rows.push({
       label: t('Cache Read'),
       value: cacheRead.toLocaleString(),
+    })
+  }
+
+  const cacheHit = getLogCacheHitStat(log, other)
+  if (cacheHit) {
+    rows.push({
+      label: t('Cache hit rate'),
+      value: `${formatCacheHitRate(cacheHit.hitRate)} (${cacheHit.hitTokens.toLocaleString()} / ${cacheHit.inputTokens.toLocaleString()})`,
     })
   }
 

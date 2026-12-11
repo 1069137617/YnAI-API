@@ -30,10 +30,14 @@ import { Button } from '@/components/ui/button'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import dayjs from '@/lib/dayjs'
 import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 import type { UsageLog } from '../data/schema'
 import {
+  formatCacheHitRate,
   formatModelName,
+  getCacheHitRateVariant,
+  getLogCacheHitStat,
   getLogDurationSeconds,
   getLogThroughput,
   logTokenName,
@@ -142,6 +146,8 @@ export function CommonLogMobileCard<TData>(props: {
       (other?.cache_creation_tokens_1h || 0) ||
     other?.cache_creation_tokens ||
     0
+  const cacheHit = getLogCacheHitStat(log, other)
+  const cacheHitVariant = getCacheHitRateVariant(cacheHit?.hitRate ?? 0)
   const showTokens =
     displayable &&
     props.cells.has('prompt_tokens') &&
@@ -315,6 +321,21 @@ export function CommonLogMobileCard<TData>(props: {
           {cacheWrite > 0 && (
             <span>
               {t('Cache')} ↑ {cacheWrite.toLocaleString()}
+            </span>
+          )}
+          {cacheHit && (
+            <span>
+              {t('Cache hit rate')}{' '}
+              <span
+                className={cn(
+                  'tabular-nums',
+                  cacheHitVariant === 'success' && 'text-success',
+                  cacheHitVariant === 'warning' && 'text-warning',
+                  cacheHitVariant === 'neutral' && 'text-muted-foreground'
+                )}
+              >
+                {formatCacheHitRate(cacheHit.hitRate)}
+              </span>
             </span>
           )}
         </div>

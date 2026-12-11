@@ -236,6 +236,12 @@ test('shows matching GPT cache duration labels in billing details and the tier t
   queryClient.clear()
 })
 
+test('shows the computed cache hit rate in the token breakdown', () => {
+  const queryClient = renderDetails({ cache_tokens: 900 }, 1000)
+  expect(rowValue('Cache hit rate')).toBe('90.0% (900 / 1,000)')
+  queryClient.clear()
+})
+
 test('shows explicitly free cache writes as zero in the tier table', () => {
   const queryClient = renderDetails(
     {

@@ -376,6 +376,62 @@ export interface TieredBillingSummary {
   }>
 }
 
+export interface LogCacheHitStat {
+  hitTokens: number
+  inputTokens: number
+  /** 命中率百分比（0~100），保留原始精度，展示时再格式化。 */
+  hitRate: number
+}
+
+/**
+ * 单条日志的缓存命中率：命中 token / 归一化总输入 token。
+ * 全部数据都取自日志行本身（other.cache_tokens 与 prompt_tokens），纯前端计算，
+ * 不需要后端新字段或接口。口径与写入 logs.cache_input_tokens 的
+ * service/text_quota.go 一致：OpenAI 语义下 prompt_tokens 已包含命中部分；
+ * Claude 语义下 prompt_tokens 不含缓存读写，需要把命中与写入的 token 加回去。
+ * 拿不到命中 token 时返回 null，免得给每条无缓存请求都挂一个 0%。
+ */
+export function getLogCacheHitStat(
+  log: Pick<UsageLog, 'prompt_tokens'>,
+  other?: LogOtherData | null
+): LogCacheHitStat | null {
+  const hitTokens = other?.cache_tokens ?? 0
+  if (hitTokens <= 0) return null
+
+  let inputTokens = log.prompt_tokens ?? 0
+  if (other?.claude) {
+    inputTokens += hitTokens + (other.cache_creation_tokens ?? 0)
+  }
+  if (inputTokens <= 0) return null
+
+  // 上游偶尔会报出超过总输入的命中数，按输入封顶，与后端统计同口径。
+  return {
+    hitTokens: Math.min(hitTokens, inputTokens),
+    inputTokens,
+    hitRate: (Math.min(hitTokens, inputTokens) / inputTokens) * 100,
+  }
+}
+
+/**
+ * 命中率展示格式：固定一位小数，保证同一列里的百分比位数一致。
+ */
+export function formatCacheHitRate(rate: number): string {
+  if (!Number.isFinite(rate)) return '-'
+  return `${Math.min(100, Math.max(0, rate)).toFixed(1)}%`
+}
+
+export type CacheHitRateVariant = 'success' | 'warning' | 'neutral'
+
+/**
+ * 命中率配色：≥90% 绿、≥50% 琥珀、更低灰。
+ * 只影响展示，不参与任何统计口径。
+ */
+export function getCacheHitRateVariant(rate: number): CacheHitRateVariant {
+  if (rate >= 90) return 'success'
+  if (rate >= 50) return 'warning'
+  return 'neutral'
+}
+
 /**
  * Whether the request payload reports any cache-related token usage. Used to
  * suppress cache pricing rows from the tiered breakdown when the request did
