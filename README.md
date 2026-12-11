@@ -1,3 +1,23 @@
+> ### YnAI 修改版（AGPL-3.0）
+>
+> 本仓库是 **YnAI** 生产网关的源码（站点 <https://ai.hyperai.icu>），基于 [QuantumNous/new-api](https://github.com/QuantumNous/new-api)（AGPL-3.0）修改而来。**它不是上游官方仓库**，上游的功能讨论与问题反馈请回到 [上游仓库](https://github.com/QuantumNous/new-api)。
+>
+> - **开源版本**：`v1.3.5-yn`（2026-12-11），分支 `main`。上游基线以提交历史里的 merge 记录为准。
+> - **已修改**（AGPL-3.0 §5(a) 要求的声明）：内置 WAF（引擎 / 内置与自定义规则 / 拦截记录 / 拦截正文落盘 / 自动封禁）、人机校验（PoW 挑战）、首屏品牌注入与品牌资源、首页 DSH 版式、聚合密钥（一条密钥绑定多个分组）、缓存命中率统计与批量接口、模型资料「推荐」开关、客户端断开后继续读上游并按上游 usage 计费、静态资源缓存头、日志面板的展示层精简、MySQL 参数与渠道余额探测等运维侧改动。逐条细节以提交历史为准。
+> - **许可证**：AGPL-3.0，见 [`LICENSE`](./LICENSE)。上游 `NOTICE` 与 [`THIRD-PARTY-LICENSES.md`](./THIRD-PARTY-LICENSES.md) 的全部署名与附加条款一并保留；上游前端署名 `Frontend design and development by New API contributors.` 在站点页脚保留。
+> - **对应源码**：本仓库就是站点所运行版本的完整源码（含 `Dockerfile` 与前端构建脚本），按 AGPL-3.0 §13 向网络用户提供。
+> - **名称与标识**：New API、QuantumNous 的名称与标识归其所有者，本仓库保留署名但不代表上游为本站点背书；YnAI 的品牌资源（`_ops/logo` 之外的 `web/public/favicon.ico` 等）由本站点自绘。
+> - **不含凭据**：仓库内没有任何口令、证书、私钥或生产配置；部署参数由运行环境注入。
+
+**本地构建**（bun + Go 1.26）：
+
+```bash
+cd web && bun install --frozen-lockfile && bun run build   # 产出 web/dist（会被 go:embed 打进二进制）
+cd .. && go build -o new-api .                             # 或直接 docker build -t ynai-api .
+```
+
+---
+
 <div align="center">
 
 ![new-api](/web/public/logo.png)
