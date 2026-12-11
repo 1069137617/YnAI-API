@@ -25,6 +25,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -498,14 +500,36 @@ func ServeSEORobotsTxt(c *gin.Context) {
 // ServeSEOSitemapXML 列出公开页面：固定页面给高权重，模型详情页按模型数量
 // 动态生成，是长尾搜索的主要入口。
 func ServeSEOSitemapXML(c *gin.Context) {
+	c.Header("Cache-Control", "public, max-age=600")
+	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(cachedSEOSitemap(seoBaseURL(c))))
+}
+
+// seoSitemapCache 缓存上一份站点地图：这个路径不在 WAF 与限速覆盖范围内，
+// 没有缓存时每来一个抓取请求都要重拼一次全量 XML。
+var seoSitemapCache struct {
+	sync.Mutex
+	baseURL string
+	builtAt time.Time
+	body    string
+}
+
+func cachedSEOSitemap(baseURL string) string {
+	seoSitemapCache.Lock()
+	defer seoSitemapCache.Unlock()
+	if seoSitemapCache.body != "" && seoSitemapCache.baseURL == baseURL &&
+		time.Since(seoSitemapCache.builtAt) < 5*time.Minute {
+		return seoSitemapCache.body
+	}
 	names := make([]string, 0, 64)
 	for _, pricing := range model.GetPricing() {
 		if name := strings.TrimSpace(pricing.ModelName); name != "" {
 			names = append(names, name)
 		}
 	}
-	c.Header("Cache-Control", "public, max-age=600")
-	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(buildSEOSitemap(seoBaseURL(c), names)))
+	seoSitemapCache.baseURL = baseURL
+	seoSitemapCache.builtAt = time.Now()
+	seoSitemapCache.body = buildSEOSitemap(baseURL, names)
+	return seoSitemapCache.body
 }
 
 // buildSEOSitemap 拼出完整的 urlset；单独成函数是为了不依赖数据库就能断言。
