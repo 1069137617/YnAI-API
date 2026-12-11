@@ -8066,6 +8066,16 @@
     "An IP shows up here once it keeps hitting the enabled rules.": "Một IP sẽ xuất hiện ở đây khi liên tục trúng các quy tắc đang bật.",
     "Lift every auto ban now? Attack counters are reset as well and this cannot be undone.": "Bỏ toàn bộ chặn tự động ngay bây giờ? Bộ đếm tấn công cũng bị đặt lại và không thể hoàn tác.",
     "Clearing...": "Đang xóa...",
-    "Status if blocked": "Mã trạng thái khi bị chặn"
+    "Status if blocked": "Mã trạng thái khi bị chặn",
+    "Thinking leak cleanup": "Sửa rò rỉ suy luận",
+    "Strip thinking markers an upstream leaves in the answer text": "Loại bỏ thẻ thinking mà upstream để lại trong nội dung trả lời",
+    "Strip tags": "Loại bỏ thẻ",
+    "Response anomalies": "Bất thường phản hồi",
+    "Channels whose answers were repaired in the last seven days, counted when the relay sees the anomaly": "Các kênh có câu trả lời được sửa trong bảy ngày qua, tính khi relay phát hiện bất thường",
+    "Anomaly": "Bất thường",
+    "Last seen": "Lần cuối",
+    "No response anomalies in the last seven days": "Không có bất thường phản hồi trong bảy ngày qua",
+    "Thinking written into the answer": "Suy luận bị ghi vào câu trả lời",
+    "Failed to load response anomalies": "Không tải được bất thường phản hồi"
   }
 }

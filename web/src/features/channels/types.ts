@@ -119,6 +119,8 @@ export interface ChannelSettings {
   request_plugins?: string[]
   force_format?: boolean
   thinking_to_content?: boolean
+  /** 剥掉上游泄漏进正文的 <thinking> 标签；空或 off 表示关闭。 */
+  thinking_normalize?: 'off' | 'strip'
   proxy?: string
   pass_through_body_enabled?: boolean
   request_gzip?: boolean

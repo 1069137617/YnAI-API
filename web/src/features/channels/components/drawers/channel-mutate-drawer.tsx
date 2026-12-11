@@ -2063,27 +2063,60 @@ export function ChannelMutateDrawer({
   )
 
   const thinkingFields = (
-    <FormField
-      control={form.control}
-      name='thinking_to_content'
-      render={({ field }) => (
-        <FormItem className='flex items-center justify-between px-4 py-3'>
-          <div className='space-y-0.5'>
-            <FormLabel>{t('Thinking to Content')}</FormLabel>
-            <FormDescription>
-              {t('Convert reasoning_content to <think> tag in content')}
-            </FormDescription>
-          </div>
-          <FormControl>
-            <Switch
-              disabled={sensitiveLocked}
-              checked={field.value}
-              onCheckedChange={field.onChange}
-            />
-          </FormControl>
-        </FormItem>
-      )}
-    />
+    <>
+      <FormField
+        control={form.control}
+        name='thinking_to_content'
+        render={({ field }) => (
+          <FormItem className='flex items-center justify-between px-4 py-3'>
+            <div className='space-y-0.5'>
+              <FormLabel>{t('Thinking to Content')}</FormLabel>
+              <FormDescription>
+                {t('Convert reasoning_content to  thinking tag in content')}
+              </FormDescription>
+            </div>
+            <FormControl>
+              <Switch
+                disabled={sensitiveLocked}
+                checked={field.value}
+                onCheckedChange={field.onChange}
+              />
+            </FormControl>
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name='thinking_normalize'
+        render={({ field }) => (
+          <FormItem className='flex items-center justify-between gap-4 px-4 py-3'>
+            <div className='space-y-0.5'>
+              <FormLabel>{t('Thinking leak cleanup')}</FormLabel>
+              <FormDescription>
+                {t(
+                  'Strip thinking markers an upstream leaves in the answer text'
+                )}
+              </FormDescription>
+            </div>
+            <FormControl>
+              <Select
+                disabled={sensitiveLocked}
+                value={field.value ?? 'off'}
+                onValueChange={field.onChange}
+              >
+                <SelectTrigger className='w-36'>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value='off'>{t('Off')}</SelectItem>
+                  <SelectItem value='strip'>{t('Strip tags')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </FormControl>
+          </FormItem>
+        )}
+      />
+    </>
   )
 
   const taskPollingFields = (

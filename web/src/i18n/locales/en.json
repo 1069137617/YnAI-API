@@ -8066,6 +8066,16 @@
     "An IP shows up here once it keeps hitting the enabled rules.": "An IP shows up here once it keeps hitting the enabled rules.",
     "Lift every auto ban now? Attack counters are reset as well and this cannot be undone.": "Lift every auto ban now? Attack counters are reset as well and this cannot be undone.",
     "Clearing...": "Clearing...",
-    "Status if blocked": "Status if blocked"
+    "Status if blocked": "Status if blocked",
+    "Thinking leak cleanup": "Thinking leak cleanup",
+    "Strip thinking markers an upstream leaves in the answer text": "Strip thinking markers an upstream leaves in the answer text",
+    "Strip tags": "Strip tags",
+    "Response anomalies": "Response anomalies",
+    "Channels whose answers were repaired in the last seven days, counted when the relay sees the anomaly": "Channels whose answers were repaired in the last seven days, counted when the relay sees the anomaly",
+    "Anomaly": "Anomaly",
+    "Last seen": "Last seen",
+    "No response anomalies in the last seven days": "No response anomalies in the last seven days",
+    "Thinking written into the answer": "Thinking written into the answer",
+    "Failed to load response anomalies": "Failed to load response anomalies"
   }
 }

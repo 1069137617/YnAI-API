@@ -1,0 +1,87 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+package model
+
+import (
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// ChannelAnomaly 按「渠道 × 异常类型 × 自然日」累计响应异常次数，供请求策略页
+// 观察哪些渠道会返回格式有问题的响应（例如把思考写进正文）。只增不减，按自然日
+// 分桶，查询最近若干天即可；新增判据时只要换一个 kind，不用改表结构。
+type ChannelAnomaly struct {
+	Id        int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	ChannelId int    `json:"channel_id" gorm:"uniqueIndex:idx_channel_anomaly,priority:1"`
+	Kind      string `json:"kind" gorm:"type:varchar(32);uniqueIndex:idx_channel_anomaly,priority:2"`
+	Day       string `json:"day" gorm:"type:varchar(10);uniqueIndex:idx_channel_anomaly,priority:3"`
+	Count     int64  `json:"count"`
+	FirstAt   int64  `json:"first_at"`
+	LastAt    int64  `json:"last_at"`
+}
+
+// ChannelAnomalyStat 是一个渠道某类异常在查询窗口内的聚合结果。
+type ChannelAnomalyStat struct {
+	ChannelId   int    `json:"channel_id"`
+	ChannelName string `json:"channel_name"`
+	Kind        string `json:"kind"`
+	Count       int64  `json:"count"`
+	LastAt      int64  `json:"last_at"`
+}
+
+// channelAnomalyDay 把时间戳换算成统计用的自然日（服务器本地时区）。
+func channelAnomalyDay(ts int64) string {
+	return time.Unix(ts, 0).Format("2006-01-02")
+}
+
+// IncreaseChannelAnomaly 给某渠道某类异常加一次计数。三库都用唯一索引做
+// upsert：SQLite/PostgreSQL 走 ON CONFLICT，MySQL 走 ON DUPLICATE KEY UPDATE。
+func IncreaseChannelAnomaly(channelId int, kind string, now int64) error {
+	row := ChannelAnomaly{
+		ChannelId: channelId,
+		Kind:      kind,
+		Day:       channelAnomalyDay(now),
+		Count:     1,
+		FirstAt:   now,
+		LastAt:    now,
+	}
+	return DB.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "channel_id"}, {Name: "kind"}, {Name: "day"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"count":   gorm.Expr("count + 1"),
+			"last_at": now,
+		}),
+	}).Create(&row).Error
+}
+
+// GetChannelAnomalyStatsSince 读取 fromDay（含）之后按渠道与类型聚合的统计，
+// 一并带出渠道名，避免前端再查一次渠道列表。
+func GetChannelAnomalyStatsSince(fromDay string) ([]ChannelAnomalyStat, error) {
+	var stats []ChannelAnomalyStat
+	err := DB.Table("channel_anomalies AS a").
+		Select("a.channel_id AS channel_id, COALESCE(c.name, '') AS channel_name, a.kind AS kind, SUM(a.count) AS count, MAX(a.last_at) AS last_at").
+		Joins("LEFT JOIN channels AS c ON c.id = a.channel_id").
+		Where("a.day >= ?", fromDay).
+		Group("a.channel_id, c.name, a.kind").
+		Order("count DESC").
+		Scan(&stats).Error
+	return stats, err
+}

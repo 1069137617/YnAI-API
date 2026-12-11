@@ -85,6 +85,9 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 		if len(relayInfo.RequestPluginSteps) > 0 {
 			other.SetAdmin("request_plugins", relayInfo.RequestPluginSteps)
 		}
+		if relayInfo.ResponseGuard.Hits > 0 {
+			other.SetAdmin("thinking_leak", relayInfo.ResponseGuard.Hits)
+		}
 	}
 	if common.GetContextKeyBool(ctx, constant.ContextKeyChannelIsMultiKey) {
 		other.SetAdmin("is_multi_key", true)

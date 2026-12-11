@@ -8066,6 +8066,16 @@
     "An IP shows up here once it keeps hitting the enabled rules.": "IP появится здесь, если будет регулярно срабатывать на включённые правила.",
     "Lift every auto ban now? Attack counters are reset as well and this cannot be undone.": "Снять все автоблокировки? Счётчики атак также будут сброшены, отменить это нельзя.",
     "Clearing...": "Очистка...",
-    "Status if blocked": "Статус при блокировке"
+    "Status if blocked": "Статус при блокировке",
+    "Thinking leak cleanup": "Исправление утечки рассуждений",
+    "Strip thinking markers an upstream leaves in the answer text": "Удалять теги thinking, которые вышестоящий сервис оставляет в тексте ответа",
+    "Strip tags": "Удалить теги",
+    "Response anomalies": "Аномалии ответов",
+    "Channels whose answers were repaired in the last seven days, counted when the relay sees the anomaly": "Каналы, ответы которых исправлялись за последние семь дней; считаются при обнаружении аномалии",
+    "Anomaly": "Аномалия",
+    "Last seen": "Последний раз",
+    "No response anomalies in the last seven days": "За последние семь дней аномалий ответов нет",
+    "Thinking written into the answer": "Рассуждения записаны в ответ",
+    "Failed to load response anomalies": "Не удалось загрузить аномалии ответов"
   }
 }

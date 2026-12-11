@@ -31,6 +31,23 @@ type ThinkingContentInfo struct {
 	HasSentThinkingContent  bool
 }
 
+// ResponseGuardState 记录一次「响应体检」的判定状态。体检只针对一种异常：
+// 上游把思考写进正文（content 以 <thinking> 开头，reasoning_content 全程空白）。
+// 判定只看首个非空正文 delta，且必须同时满足「正文带标签」与「没给过 reasoning」，
+// 以免误伤正常讨论标签的对话。
+type ResponseGuardState struct {
+	// Decided 表示这条响应是否已完成判定。
+	Decided bool
+	// Leaking 表示本条响应被判定为思考泄漏，后续正文都要处理。
+	Leaking bool
+	// SawReasoning 表示上游在本条响应里给过非空的 reasoning_content。
+	SawReasoning bool
+	// Carry 是跨 delta 被截断、暂时不能下发的标签前缀（例如 "</thinking" 与 ">"）。
+	Carry string
+	// Hits 是本条响应里剥掉的标签个数，用于日志打点。
+	Hits int
+}
+
 const (
 	LastMessageTypeNone     = convmeta.LastMessageTypeNone
 	LastMessageTypeText     = convmeta.LastMessageTypeText
@@ -245,6 +262,9 @@ type RelayInfo struct {
 	conversionDiagnosticsTruncated bool
 
 	ThinkingContentInfo
+	// ResponseGuard 是「响应体检」的判定状态，按响应重置，用于识别上游把
+	// 思考写进正文的情况；渠道没有开启矫正时它保持零值，不产生任何副作用。
+	ResponseGuard ResponseGuardState
 	TokenCountMeta
 	*ClaudeConvertInfo
 	*RerankerInfo

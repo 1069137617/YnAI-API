@@ -8066,6 +8066,16 @@
     "An IP shows up here once it keeps hitting the enabled rules.": "有効なルールに繰り返し一致した IP がここに表示されます。",
     "Lift every auto ban now? Attack counters are reset as well and this cannot be undone.": "すべての自動ブロックを解除しますか？攻撃回数のカウントもリセットされ、元に戻せません。",
     "Clearing...": "消去中...",
-    "Status if blocked": "ブロック時のステータス"
+    "Status if blocked": "ブロック時のステータス",
+    "Thinking leak cleanup": "思考リークの補正",
+    "Strip thinking markers an upstream leaves in the answer text": "上流が回答本文に残した thinking タグを取り除く",
+    "Strip tags": "タグを取り除く",
+    "Response anomalies": "応答の異常",
+    "Channels whose answers were repaired in the last seven days, counted when the relay sees the anomaly": "直近 7 日間に補正されたチャネル（リレーが異常を検知した回数で集計）",
+    "Anomaly": "異常",
+    "Last seen": "最終検知",
+    "No response anomalies in the last seven days": "直近 7 日間に応答の異常はありません",
+    "Thinking written into the answer": "思考が回答本文に混入",
+    "Failed to load response anomalies": "応答の異常を読み込めませんでした"
   }
 }

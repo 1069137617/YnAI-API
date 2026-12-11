@@ -66,14 +66,16 @@ beforeEach(() => {
           ? {
               options: currentOptions,
             }
-          : {
-              enabled: true,
-              total: 2,
-              unknown: 0,
-              by_rule_name: { 'Session rule': 2 },
-              cache_capacity: 100000,
-              cache_algo: 'lru',
-            },
+          : url === '/api/log/channel_anomaly_stats'
+            ? []
+            : {
+                enabled: true,
+                total: 2,
+                unknown: 0,
+                by_rule_name: { 'Session rule': 2 },
+                cache_capacity: 100000,
+                cache_algo: 'lru',
+              },
     },
   }))
   vi.spyOn(api, 'patch').mockImplementation(async (_url, request) => {

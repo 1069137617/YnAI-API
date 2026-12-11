@@ -26,7 +26,7 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 		return nil
 	}
 
-	if !forceFormat && !thinkToContent {
+	if !forceFormat && !thinkToContent && !responseGuardEnabled(info) {
 		return helper.StringData(c, data)
 	}
 
@@ -35,7 +35,13 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 		return err
 	}
 
+	// 响应体检：渠道开启矫正时剥掉泄漏进正文的思考标签，并打点。
+	guardChanged := guardStreamResponse(info, &lastStreamResponse)
+
 	if !thinkToContent {
+		if !forceFormat && !guardChanged {
+			return helper.StringData(c, data)
+		}
 		return helper.ObjectData(c, lastStreamResponse)
 	}
 
@@ -178,6 +184,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 
 	if info.RelayFormat == types.RelayFormatOpenAI {
 		if shouldSendLastResp {
+			lastStreamData = flushStreamGuard(info, lastStreamData)
 			_ = sendStreamData(c, info, lastStreamData, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent)
 		}
 	}
@@ -303,6 +310,14 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 	forceFormat := false
 	if info.ChannelSetting.ForceFormat {
 		forceFormat = true
+	}
+
+	// 响应体检：渠道开启矫正时，把泄漏进正文的思考标签剥掉；改过正文就必须
+	// 重新序列化响应体。
+	for i := range simpleResponse.Choices {
+		if guardResponseMessage(info, &simpleResponse.Choices[i].Message) {
+			forceFormat = true
+		}
 	}
 
 	usageModified := false

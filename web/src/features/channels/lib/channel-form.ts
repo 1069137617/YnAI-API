@@ -267,6 +267,7 @@ export const channelFormSchema = z
     // Channel extra settings (stored in setting JSON, not sent directly)
     force_format: z.boolean().optional(),
     thinking_to_content: z.boolean().optional(),
+    thinking_normalize: z.enum(['off', 'strip']).optional(),
     proxy: z
       .string()
       .optional()
@@ -518,6 +519,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   // Channel extra settings
   force_format: false,
   thinking_to_content: false,
+  thinking_normalize: 'off',
   proxy: '',
   http_protocol: HTTP_PROTOCOL_AUTO,
   http2_connection_shards: 1,
@@ -575,6 +577,7 @@ export function transformChannelToFormDefaults(
     request_plugins: [] as string[],
     force_format: false,
     thinking_to_content: false,
+    thinking_normalize: 'off' as 'off' | 'strip',
     proxy: '',
     http_protocol: HTTP_PROTOCOL_AUTO as 'auto' | 'http1',
     http2_connection_shards: 1,
@@ -607,6 +610,8 @@ export function transformChannelToFormDefaults(
           : [],
         force_format: parsed.force_format || false,
         thinking_to_content: parsed.thinking_to_content || false,
+        thinking_normalize:
+          parsed.thinking_normalize === 'strip' ? 'strip' : 'off',
         proxy: parsed.proxy || '',
         http_protocol: protocol,
         http2_connection_shards: protocol === HTTP_PROTOCOL_HTTP1 ? 1 : shards,
@@ -780,6 +785,10 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
       : undefined,
     force_format: formData.force_format || false,
     thinking_to_content: formData.thinking_to_content || false,
+    // 只在开启时写盘，避免给所有渠道的 setting 平白加一个 off 字段。
+    ...(formData.thinking_normalize === 'strip'
+      ? { thinking_normalize: 'strip' as const }
+      : {}),
     proxy: formData.proxy?.trim() || '',
     pass_through_body_enabled: formData.pass_through_body_enabled === true,
     request_gzip: formData.request_gzip === true,

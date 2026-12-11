@@ -18,6 +18,20 @@ export type PolicyEvent = {
   health?: string
 }
 type Response<T> = { success: boolean; message?: string; data: T }
+export type ChannelAnomalyStat = {
+  channel_id: number
+  channel_name: string
+  kind: string
+  count: number
+  last_at: number
+}
+export async function getChannelAnomalyStats(days = 7) {
+  const response = await api.get<Response<ChannelAnomalyStat[]>>(
+    '/api/log/channel_anomaly_stats',
+    { params: { days } }
+  )
+  return requireServerSuccess(response.data).data
+}
 export async function getPolicyConfig() {
   const response = await api.get<Response<PolicyConfig>>(
     '/api/option/request_policy'

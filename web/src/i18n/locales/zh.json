@@ -8066,6 +8066,16 @@
     "An IP shows up here once it keeps hitting the enabled rules.": "某个 IP 反复命中已启用的规则后就会出现在这里。",
     "Lift every auto ban now? Attack counters are reset as well and this cannot be undone.": "立即解除全部自动封禁？攻击计数也会一并清零，此操作不可撤销。",
     "Clearing...": "正在清空...",
-    "Status if blocked": "拦截时的状态码"
+    "Status if blocked": "拦截时的状态码",
+    "Thinking leak cleanup": "思考泄漏矫正",
+    "Strip thinking markers an upstream leaves in the answer text": "剥掉上游留在正文里的 thinking 标签",
+    "Strip tags": "剥掉标签",
+    "Response anomalies": "响应异常",
+    "Channels whose answers were repaired in the last seven days, counted when the relay sees the anomaly": "最近七天被矫正过的渠道，按中继实际遇到的次数统计",
+    "Anomaly": "异常类型",
+    "Last seen": "最近一次",
+    "No response anomalies in the last seven days": "最近七天没有响应异常",
+    "Thinking written into the answer": "思考被写进正文",
+    "Failed to load response anomalies": "加载响应异常失败"
   }
 }

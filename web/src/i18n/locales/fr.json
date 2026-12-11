@@ -8066,6 +8066,16 @@
     "An IP shows up here once it keeps hitting the enabled rules.": "Une IP apparaît ici dès qu elle déclenche les règles activées de façon répétée.",
     "Lift every auto ban now? Attack counters are reset as well and this cannot be undone.": "Lever tous les blocages automatiques maintenant ? Les compteurs d'attaque sont aussi remis à zéro et cela est irréversible.",
     "Clearing...": "Suppression...",
-    "Status if blocked": "Statut si bloqué"
+    "Status if blocked": "Statut si bloqué",
+    "Thinking leak cleanup": "Correction des fuites de réflexion",
+    "Strip thinking markers an upstream leaves in the answer text": "Supprimer les balises thinking qu'un amont laisse dans le texte de réponse",
+    "Strip tags": "Supprimer les balises",
+    "Response anomalies": "Anomalies de réponse",
+    "Channels whose answers were repaired in the last seven days, counted when the relay sees the anomaly": "Canaux dont les réponses ont été corrigées ces sept derniers jours, comptés lorsque le relais détecte l'anomalie",
+    "Anomaly": "Anomalie",
+    "Last seen": "Dernier vu",
+    "No response anomalies in the last seven days": "Aucune anomalie de réponse ces sept derniers jours",
+    "Thinking written into the answer": "Réflexion écrite dans la réponse",
+    "Failed to load response anomalies": "Impossible de charger les anomalies de réponse"
   }
 }
