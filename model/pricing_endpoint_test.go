@@ -292,3 +292,30 @@ func TestCacheUpdateChannelSyncsAdvancedCustomConfig(t *testing.T) {
 
 	assert.Nil(t, channel2advancedCustomConfig[401])
 }
+
+func TestPricingExposesRecommendedFlagFromModelMetadata(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+
+	insertPricingEndpointChannel(t, 105, constant.ChannelTypeOpenAI, dto.ChannelOtherSettings{})
+	insertPricingEndpointAbility(t, 105, "recommended-model")
+	insertPricingEndpointAbility(t, 105, "plain-model")
+	require.NoError(t, DB.Create(&Model{
+		ModelName:   "recommended-model",
+		Status:      1,
+		Recommended: 1,
+		NameRule:    NameRuleExact,
+	}).Error)
+	require.NoError(t, DB.Create(&Model{
+		ModelName: "plain-model",
+		Status:    1,
+		NameRule:  NameRuleExact,
+	}).Error)
+
+	recommended := make(map[string]bool)
+	for _, pricing := range GetPricing() {
+		recommended[pricing.ModelName] = pricing.Recommended
+	}
+
+	assert.True(t, recommended["recommended-model"], "推荐开关需要随定价接口下发")
+	assert.False(t, recommended["plain-model"])
+}

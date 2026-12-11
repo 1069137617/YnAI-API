@@ -924,6 +924,7 @@ export function parseTaskResult() { return {}; }
 				}).Error)
 				exact := &model.Model{ModelName: "matrix-hidden-unpriced", Status: 0, SyncOfficial: 0}
 				require.NoError(t, exact.Insert())
+				assert.Equal(t, 0, exact.Recommended, "推荐标签默认关闭")
 				rule := &model.Model{ModelName: "matrix-hidden-", NameRule: model.NameRulePrefix}
 				enrichModels([]*model.Model{exact, rule})
 				assert.Equal(t, []string{"available"}, exact.EnableGroups)
@@ -935,10 +936,12 @@ export function parseTaskResult() { return {}; }
 				require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{ModelName: exact.ModelName, ExpectedVersion: priceBefore.Entries[0].Version, Pricing: model.PricingValues{"ModelPrice": float64(0)}}}))
 				exact.ModelName = "matrix-renamed"
 				exact.Endpoints = `{"openai":{"path":"/v1/chat/completions","method":"POST"}}`
+				exact.Recommended = 1
 				response := modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/", exact, nil)
 				assert.Contains(t, response.Body.String(), `"success":true`)
 				var reloaded model.Model
 				require.NoError(t, db.First(&reloaded, exact.Id).Error)
+				assert.Equal(t, 1, reloaded.Recommended, "推荐开关需要随元数据保存")
 				enrichModels([]*model.Model{&reloaded})
 				assert.Equal(t, exact.Endpoints, reloaded.Endpoints)
 				assert.Empty(t, reloaded.BoundChannels)

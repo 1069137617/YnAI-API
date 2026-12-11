@@ -88,6 +88,17 @@ afterEach(() => {
 })
 
 describe('model cards', () => {
+  it('shows the recommended badge next to the model name only when the model is recommended', () => {
+    const { rerender } = render(
+      <ModelCard
+        model={pricingModel({ recommended: true })}
+        onClick={vi.fn()}
+      />
+    )
+    expect(screen.getByText('Recommended')).toBeVisible()
+    rerender(<ModelCard model={pricingModel()} onClick={vi.fn()} />)
+    expect(screen.queryByText('Recommended')).not.toBeInTheDocument()
+  })
   it('shows separate generic and image cache prices including a free image cache', () => {
     render(
       <CachedPriceCell

@@ -49,6 +49,8 @@ export interface Model {
   supported_endpoints?: string[]
   status: number
   sync_official: number
+  /** 开启后模型广场在模型名称右侧显示推荐标签。 */
+  recommended?: number
   created_time: number
   updated_time: number
   name_rule: number

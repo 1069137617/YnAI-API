@@ -21,6 +21,7 @@ import { memo, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import type { PerfCacheHitModelStat } from '@/features/performance-metrics/types'
@@ -286,12 +287,19 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           )}
         </div>
         <div className='min-w-0 flex-1'>
-          <h3
-            className='line-clamp-2 font-mono text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]'
-            title={props.model.model_name}
-          >
-            {props.model.model_name}
-          </h3>
+          <div className='flex min-w-0 items-start gap-1.5'>
+            <h3
+              className='line-clamp-2 min-w-0 flex-1 font-mono text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]'
+              title={props.model.model_name}
+            >
+              {props.model.model_name}
+            </h3>
+            {props.model.recommended && (
+              <Badge variant='warning' className='mt-0.5 shrink-0'>
+                {t('Recommended')}
+              </Badge>
+            )}
+          </div>
           {props.model.vendor_name && (
             <p
               className='text-muted-foreground mt-1 truncate text-xs'

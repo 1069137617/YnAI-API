@@ -64,6 +64,8 @@ export type PricingModel = {
   description?: string
   icon?: string
   vendor_id?: number
+  /** 模型资料里开启推荐后由后端下发，卡片据此在模型名称右侧显示推荐标签。 */
+  recommended?: boolean
   vendor_name?: string
   vendor_icon?: string
   vendor_description?: string

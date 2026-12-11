@@ -43,6 +43,7 @@ type Model struct {
 	SupportedEndpoints []string       `json:"supported_endpoints,omitempty" gorm:"-"`
 	Status             int            `json:"status" gorm:"default:1"`
 	SyncOfficial       int            `json:"sync_official" gorm:"default:1"`
+	Recommended        int            `json:"recommended" gorm:"default:0"`
 	CreatedTime        int64          `json:"created_time" gorm:"bigint"`
 	UpdatedTime        int64          `json:"updated_time" gorm:"bigint"`
 	DeletedAt          gorm.DeletedAt `json:"-" gorm:"index;uniqueIndex:uk_model_name_delete_at,priority:2"`
@@ -240,12 +241,13 @@ func (mi *Model) Insert() error {
 		}
 		now := common.GetTimestamp()
 		mi.CreatedTime, mi.UpdatedTime = now, now
-		status, syncOfficial := mi.Status, mi.SyncOfficial
+		status, syncOfficial, recommended := mi.Status, mi.SyncOfficial, mi.Recommended
 		if err := tx.Create(mi).Error; err != nil {
 			return err
 		}
-		mi.Status, mi.SyncOfficial = status, syncOfficial
-		return tx.Model(&Model{}).Where("id = ?", mi.Id).Updates(map[string]any{"status": status, "sync_official": syncOfficial}).Error
+		// 带默认值的列在零值插入时会被数据库默认值覆盖，这里按入参回写一次。
+		mi.Status, mi.SyncOfficial, mi.Recommended = status, syncOfficial, recommended
+		return tx.Model(&Model{}).Where("id = ?", mi.Id).Updates(map[string]any{"status": status, "sync_official": syncOfficial, "recommended": recommended}).Error
 	})
 }
 
@@ -265,7 +267,7 @@ func (mi *Model) Update() error {
 		}
 		mi.UpdatedTime = common.GetTimestamp()
 		return tx.Model(&Model{}).Where("id = ?", mi.Id).
-			Select("model_name", "description", "icon", "tags", "vendor_id", "endpoints", "status", "sync_official", "name_rule", "updated_time").Updates(mi).Error
+			Select("model_name", "description", "icon", "tags", "vendor_id", "endpoints", "status", "sync_official", "recommended", "name_rule", "updated_time").Updates(mi).Error
 	})
 }
 
