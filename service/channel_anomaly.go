@@ -20,6 +20,7 @@ package service
 
 import (
 	"sync"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -31,9 +32,14 @@ const (
 	ChannelAnomalyThinkingLeak = "thinking_leak"
 )
 
+// channelAnomalySampleLimit 单条样本正文保留的最大字节数：够看出上游吐了什么，
+// 又不至于把几 MB 的响应整段写进统计表。
+const channelAnomalySampleLimit = 2000
+
 type channelAnomalyEvent struct {
 	channelId int
 	kind      string
+	sample    string
 }
 
 var (
@@ -41,9 +47,10 @@ var (
 	channelAnomalyQueue chan channelAnomalyEvent
 )
 
-// RecordChannelAnomaly 异步累计一次渠道响应异常。统计失败、队列积压都不影响
-// 中继路径：队列满时直接丢弃，宁可少记一次也不拖慢响应。
-func RecordChannelAnomaly(channelId int, kind string) {
+// RecordChannelAnomaly 异步累计一次渠道响应异常，并保留这次响应的正文片段
+// （sample 为空表示这次没采到正文）。统计失败、队列积压都不影响中继路径：
+// 队列满时直接丢弃，宁可少记一次也不拖慢响应。
+func RecordChannelAnomaly(channelId int, kind string, sample string) {
 	if channelId <= 0 || kind == "" {
 		return
 	}
@@ -51,18 +58,32 @@ func RecordChannelAnomaly(channelId int, kind string) {
 	if model.DB == nil {
 		return
 	}
+	sample = truncateChannelAnomalySample(sample)
 	channelAnomalyOnce.Do(func() {
 		channelAnomalyQueue = make(chan channelAnomalyEvent, 1024)
 		go func() {
 			for event := range channelAnomalyQueue {
-				if err := model.IncreaseChannelAnomaly(event.channelId, event.kind, common.GetTimestamp()); err != nil {
+				if err := model.IncreaseChannelAnomaly(event.channelId, event.kind, event.sample, common.GetTimestamp()); err != nil {
 					common.SysLog(common.LogText("record channel anomaly failed: %s", err.Error()))
 				}
 			}
 		}()
 	})
 	select {
-	case channelAnomalyQueue <- channelAnomalyEvent{channelId: channelId, kind: kind}:
+	case channelAnomalyQueue <- channelAnomalyEvent{channelId: channelId, kind: kind, sample: sample}:
 	default:
 	}
+}
+
+// truncateChannelAnomalySample 按字节上限截断样本正文，并回退到 UTF-8 字符边界，
+// 避免把一个汉字切成半个字节导致入库或显示乱码。
+func truncateChannelAnomalySample(sample string) string {
+	if len(sample) <= channelAnomalySampleLimit {
+		return sample
+	}
+	cut := channelAnomalySampleLimit
+	for cut > 0 && !utf8.RuneStart(sample[cut]) {
+		cut--
+	}
+	return sample[:cut] + "…"
 }

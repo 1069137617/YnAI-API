@@ -8076,6 +8076,19 @@
     "Last seen": "Last seen",
     "No response anomalies in the last seven days": "No response anomalies in the last seven days",
     "Thinking written into the answer": "Thinking written into the answer",
-    "Failed to load response anomalies": "Failed to load response anomalies"
+    "Failed to load response anomalies": "Failed to load response anomalies",
+    "Bandwidth limit": "Bandwidth limit",
+    "Caps the total upload and download throughput of relay requests. 0 means unlimited in that direction; admin console traffic is not limited.": "Caps the total upload and download throughput of relay requests. 0 means unlimited in that direction; admin console traffic is not limited.",
+    "Enable Bandwidth Limit": "Enable Bandwidth Limit",
+    "Max Upload Rate (Mbps)": "Max Upload Rate (Mbps)",
+    "Max Download Rate (Mbps)": "Max Download Rate (Mbps)",
+    "Limit on reading request bodies from clients": "Limit on reading request bodies from clients",
+    "Limit on writing responses back to clients": "Limit on writing responses back to clients",
+    "Body": "Body",
+    "View body": "View body",
+    "No body sample captured": "No body sample captured",
+    "Response body sample": "Response body sample",
+    "Latest response text captured when the anomaly was detected": "Latest response text captured when the anomaly was detected",
+    "Captured at": "Captured at"
   }
 }

@@ -8076,6 +8076,19 @@
     "Last seen": "Dernier vu",
     "No response anomalies in the last seven days": "Aucune anomalie de réponse ces sept derniers jours",
     "Thinking written into the answer": "Réflexion écrite dans la réponse",
-    "Failed to load response anomalies": "Impossible de charger les anomalies de réponse"
+    "Failed to load response anomalies": "Impossible de charger les anomalies de réponse",
+    "Bandwidth limit": "Limite de bande passante",
+    "Caps the total upload and download throughput of relay requests. 0 means unlimited in that direction; admin console traffic is not limited.": "Plafonne le débit total montant et descendant des requêtes relayées. 0 signifie illimité dans ce sens ; le trafic de la console d'administration n'est pas limité.",
+    "Enable Bandwidth Limit": "Activer la limite de bande passante",
+    "Max Upload Rate (Mbps)": "Débit montant maximal (Mbps)",
+    "Max Download Rate (Mbps)": "Débit descendant maximal (Mbps)",
+    "Limit on reading request bodies from clients": "Limite la lecture des corps de requête envoyés par les clients",
+    "Limit on writing responses back to clients": "Limite l'écriture des réponses vers les clients",
+    "Body": "Corps",
+    "View body": "Voir le corps",
+    "No body sample captured": "Aucun échantillon de corps capturé",
+    "Response body sample": "Échantillon du corps de réponse",
+    "Latest response text captured when the anomaly was detected": "Dernier texte de réponse capturé lors de la détection de l'anomalie",
+    "Captured at": "Capturé le"
   }
 }

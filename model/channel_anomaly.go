@@ -36,6 +36,11 @@ type ChannelAnomaly struct {
 	Count     int64  `json:"count"`
 	FirstAt   int64  `json:"first_at"`
 	LastAt    int64  `json:"last_at"`
+	// SampleBody 最近一次命中该类异常时的响应正文片段（已截断），用于判断上游
+	// 到底吐了什么；空字符串表示这次没采到正文（例如响应体太大或非文本）。
+	SampleBody string `json:"sample_body" gorm:"type:text"`
+	// SampleAt 采到 SampleBody 的时间戳
+	SampleAt int64 `json:"sample_at"`
 }
 
 // ChannelAnomalyStat 是一个渠道某类异常在查询窗口内的聚合结果。
@@ -45,6 +50,10 @@ type ChannelAnomalyStat struct {
 	Kind        string `json:"kind"`
 	Count       int64  `json:"count"`
 	LastAt      int64  `json:"last_at"`
+	// SampleBody 最近一次采集到的响应正文片段，空表示没有样本
+	SampleBody string `json:"sample_body"`
+	// SampleAt 样本采集时间
+	SampleAt int64 `json:"sample_at"`
 }
 
 // channelAnomalyDay 把时间戳换算成统计用的自然日（服务器本地时区）。
@@ -54,26 +63,34 @@ func channelAnomalyDay(ts int64) string {
 
 // IncreaseChannelAnomaly 给某渠道某类异常加一次计数。三库都用唯一索引做
 // upsert：SQLite/PostgreSQL 走 ON CONFLICT，MySQL 走 ON DUPLICATE KEY UPDATE。
-func IncreaseChannelAnomaly(channelId int, kind string, now int64) error {
+// sample 非空时连同时间戳一起覆盖到样本列，保留最近一次命中的正文片段。
+func IncreaseChannelAnomaly(channelId int, kind string, sample string, now int64) error {
 	row := ChannelAnomaly{
-		ChannelId: channelId,
-		Kind:      kind,
-		Day:       channelAnomalyDay(now),
-		Count:     1,
-		FirstAt:   now,
-		LastAt:    now,
+		ChannelId:  channelId,
+		Kind:       kind,
+		Day:        channelAnomalyDay(now),
+		Count:      1,
+		FirstAt:    now,
+		LastAt:     now,
+		SampleBody: sample,
+		SampleAt:   now,
+	}
+	assignments := map[string]any{
+		"count":   gorm.Expr("count + 1"),
+		"last_at": now,
+	}
+	if sample != "" {
+		assignments["sample_body"] = sample
+		assignments["sample_at"] = now
 	}
 	return DB.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "channel_id"}, {Name: "kind"}, {Name: "day"}},
-		DoUpdates: clause.Assignments(map[string]any{
-			"count":   gorm.Expr("count + 1"),
-			"last_at": now,
-		}),
+		Columns:   []clause.Column{{Name: "channel_id"}, {Name: "kind"}, {Name: "day"}},
+		DoUpdates: clause.Assignments(assignments),
 	}).Create(&row).Error
 }
 
 // GetChannelAnomalyStatsSince 读取 fromDay（含）之后按渠道与类型聚合的统计，
-// 一并带出渠道名，避免前端再查一次渠道列表。
+// 一并带出渠道名与最近一次采集到的正文样本，避免前端再查一次渠道列表。
 func GetChannelAnomalyStatsSince(fromDay string) ([]ChannelAnomalyStat, error) {
 	var stats []ChannelAnomalyStat
 	err := DB.Table("channel_anomalies AS a").
@@ -83,5 +100,35 @@ func GetChannelAnomalyStatsSince(fromDay string) ([]ChannelAnomalyStat, error) {
 		Group("a.channel_id, c.name, a.kind").
 		Order("count DESC").
 		Scan(&stats).Error
-	return stats, err
+	if err != nil {
+		return nil, err
+	}
+	// 样本列不参与聚合（聚合后拿不到对应行），单独取一遍再按渠道+类型合并；
+	// 同一天有多行时保留 sample_at 最新的那条。
+	var samples []ChannelAnomaly
+	if err := DB.Table("channel_anomalies").
+		Select("channel_id, kind, sample_body, sample_at").
+		Where("day >= ? AND sample_body <> ?", fromDay, "").
+		Find(&samples).Error; err != nil {
+		return nil, err
+	}
+	type statKey struct {
+		channelId int
+		kind      string
+	}
+	latest := make(map[statKey]ChannelAnomaly, len(samples))
+	for _, sample := range samples {
+		key := statKey{channelId: sample.ChannelId, kind: sample.Kind}
+		if kept, ok := latest[key]; ok && kept.SampleAt >= sample.SampleAt {
+			continue
+		}
+		latest[key] = sample
+	}
+	for i := range stats {
+		if sample, ok := latest[statKey{channelId: stats[i].ChannelId, kind: stats[i].Kind}]; ok {
+			stats[i].SampleBody = sample.SampleBody
+			stats[i].SampleAt = sample.SampleAt
+		}
+	}
+	return stats, nil
 }

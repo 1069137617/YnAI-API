@@ -24,6 +24,13 @@ type PerformanceSetting struct {
 	MonitorMemoryThreshold int `json:"monitor_memory_threshold"`
 	// MonitorDiskThreshold 磁盘使用率阈值（%）
 	MonitorDiskThreshold int `json:"monitor_disk_threshold"`
+
+	// BandwidthLimitEnabled 是否按下面的上下行速率限制中继流量
+	BandwidthLimitEnabled bool `json:"bandwidth_limit_enabled"`
+	// BandwidthLimitUpMbps 上行（从客户端读请求体）最高速率，Mbps，0 表示不限速
+	BandwidthLimitUpMbps float64 `json:"bandwidth_limit_up_mbps"`
+	// BandwidthLimitDownMbps 下行（向客户端写响应）最高速率，Mbps，0 表示不限速
+	BandwidthLimitDownMbps float64 `json:"bandwidth_limit_down_mbps"`
 }
 
 // 默认配置
@@ -37,6 +44,10 @@ var performanceSetting = PerformanceSetting{
 	MonitorCPUThreshold:    90,
 	MonitorMemoryThreshold: 90,
 	MonitorDiskThreshold:   95,
+
+	BandwidthLimitEnabled:  false,
+	BandwidthLimitUpMbps:   10, // 默认 10 Mbps 上行
+	BandwidthLimitDownMbps: 50, // 默认 50 Mbps 下行
 }
 
 func init() {
@@ -60,6 +71,12 @@ func syncToCommon() {
 		CPUThreshold:    performanceSetting.MonitorCPUThreshold,
 		MemoryThreshold: performanceSetting.MonitorMemoryThreshold,
 		DiskThreshold:   performanceSetting.MonitorDiskThreshold,
+	})
+
+	common.SetBandwidthLimitConfig(common.BandwidthLimitConfig{
+		Enabled:  performanceSetting.BandwidthLimitEnabled,
+		UpMbps:   performanceSetting.BandwidthLimitUpMbps,
+		DownMbps: performanceSetting.BandwidthLimitDownMbps,
 	})
 }
 

@@ -136,6 +136,12 @@ const OPERATIONS_SECTIONS = [
             settings['performance_setting.monitor_memory_threshold'] ?? 90,
           'performance_setting.monitor_disk_threshold':
             settings['performance_setting.monitor_disk_threshold'] ?? 95,
+          'performance_setting.bandwidth_limit_enabled':
+            settings['performance_setting.bandwidth_limit_enabled'] ?? false,
+          'performance_setting.bandwidth_limit_up_mbps':
+            settings['performance_setting.bandwidth_limit_up_mbps'] ?? 10,
+          'performance_setting.bandwidth_limit_down_mbps':
+            settings['performance_setting.bandwidth_limit_down_mbps'] ?? 50,
         }}
       />
     ),

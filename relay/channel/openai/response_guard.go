@@ -64,7 +64,8 @@ func guardStreamResponse(info *relaycommon.RelayInfo, resp *dto.ChatCompletionsS
 				continue
 			}
 			info.ResponseGuard.Leaking = true
-			service.RecordChannelAnomaly(info.ChannelMeta.ChannelId, service.ChannelAnomalyThinkingLeak)
+			// 样本取触发判定的这一帧原文，流式场景下就是「<thinking> 开头的首帧」。
+			service.RecordChannelAnomaly(info.ChannelMeta.ChannelId, service.ChannelAnomalyThinkingLeak, content)
 		}
 		if !info.ResponseGuard.Leaking {
 			continue
@@ -99,7 +100,7 @@ func guardResponseMessage(info *relaycommon.RelayInfo, msg *dto.Message) bool {
 	}
 	msg.SetStringContent(stripped)
 	info.ResponseGuard.Hits += removed
-	service.RecordChannelAnomaly(info.ChannelMeta.ChannelId, service.ChannelAnomalyThinkingLeak)
+	service.RecordChannelAnomaly(info.ChannelMeta.ChannelId, service.ChannelAnomalyThinkingLeak, content)
 	return true
 }
 

@@ -81,6 +81,9 @@ const perfSchema = z.object({
     monitor_cpu_threshold: z.coerce.number().min(0),
     monitor_memory_threshold: z.coerce.number().min(0).max(100),
     monitor_disk_threshold: z.coerce.number().min(0).max(100),
+    bandwidth_limit_enabled: z.boolean(),
+    bandwidth_limit_up_mbps: z.coerce.number().min(0),
+    bandwidth_limit_down_mbps: z.coerce.number().min(0),
   }),
 })
 
@@ -96,6 +99,9 @@ type FlatPerfDefaults = {
   'performance_setting.monitor_cpu_threshold': number
   'performance_setting.monitor_memory_threshold': number
   'performance_setting.monitor_disk_threshold': number
+  'performance_setting.bandwidth_limit_enabled': boolean
+  'performance_setting.bandwidth_limit_up_mbps': number
+  'performance_setting.bandwidth_limit_down_mbps': number
 }
 
 const buildFormDefaults = (defaults: FlatPerfDefaults): PerfFormInput => ({
@@ -113,6 +119,12 @@ const buildFormDefaults = (defaults: FlatPerfDefaults): PerfFormInput => ({
       defaults['performance_setting.monitor_memory_threshold'],
     monitor_disk_threshold:
       defaults['performance_setting.monitor_disk_threshold'],
+    bandwidth_limit_enabled:
+      defaults['performance_setting.bandwidth_limit_enabled'],
+    bandwidth_limit_up_mbps:
+      defaults['performance_setting.bandwidth_limit_up_mbps'],
+    bandwidth_limit_down_mbps:
+      defaults['performance_setting.bandwidth_limit_down_mbps'],
   },
 })
 
@@ -133,6 +145,12 @@ const normalizeFormValues = (values: PerfFormValues): FlatPerfDefaults => ({
     values.performance_setting.monitor_memory_threshold,
   'performance_setting.monitor_disk_threshold':
     values.performance_setting.monitor_disk_threshold,
+  'performance_setting.bandwidth_limit_enabled':
+    values.performance_setting.bandwidth_limit_enabled,
+  'performance_setting.bandwidth_limit_up_mbps':
+    values.performance_setting.bandwidth_limit_up_mbps,
+  'performance_setting.bandwidth_limit_down_mbps':
+    values.performance_setting.bandwidth_limit_down_mbps,
 })
 
 function formatBytes(bytes: number, decimals = 2): string {
@@ -298,6 +316,9 @@ export function PerformanceSection(props: Props) {
 
   const diskEnabled = form.watch('performance_setting.disk_cache_enabled')
   const monitorEnabled = form.watch('performance_setting.monitor_enabled')
+  const bandwidthEnabled = form.watch(
+    'performance_setting.bandwidth_limit_enabled'
+  )
   const maxCacheSizeRaw = form.watch(
     'performance_setting.disk_cache_max_size_mb'
   )
@@ -532,6 +553,82 @@ export function PerformanceSection(props: Props) {
                       disabled={!monitorEnabled}
                     />
                   </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
+
+          <Separator />
+
+          {/* Bandwidth Limit */}
+          <div>
+            <h4 className='font-medium'>{t('Bandwidth limit')}</h4>
+            <p className='text-muted-foreground mt-1 text-xs'>
+              {t(
+                'Caps the total upload and download throughput of relay requests. 0 means unlimited in that direction; admin console traffic is not limited.'
+              )}
+            </p>
+          </div>
+
+          <div className='grid grid-cols-1 gap-4 md:grid-cols-3'>
+            <FormField
+              control={form.control}
+              name='performance_setting.bandwidth_limit_enabled'
+              render={({ field }) => (
+                <SettingsSwitchItem>
+                  <SettingsSwitchContent>
+                    <FormLabel>{t('Enable Bandwidth Limit')}</FormLabel>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </SettingsSwitchItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='performance_setting.bandwidth_limit_up_mbps'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Max Upload Rate (Mbps)')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      type='number'
+                      min={0}
+                      step={0.5}
+                      {...safeNumberFieldProps(field)}
+                      disabled={!bandwidthEnabled}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t('Limit on reading request bodies from clients')}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='performance_setting.bandwidth_limit_down_mbps'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Max Download Rate (Mbps)')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      type='number'
+                      min={0}
+                      step={0.5}
+                      {...safeNumberFieldProps(field)}
+                      disabled={!bandwidthEnabled}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t('Limit on writing responses back to clients')}
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

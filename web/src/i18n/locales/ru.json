@@ -8076,6 +8076,19 @@
     "Last seen": "Последний раз",
     "No response anomalies in the last seven days": "За последние семь дней аномалий ответов нет",
     "Thinking written into the answer": "Рассуждения записаны в ответ",
-    "Failed to load response anomalies": "Не удалось загрузить аномалии ответов"
+    "Failed to load response anomalies": "Не удалось загрузить аномалии ответов",
+    "Bandwidth limit": "Ограничение пропускной способности",
+    "Caps the total upload and download throughput of relay requests. 0 means unlimited in that direction; admin console traffic is not limited.": "Ограничивает суммарную скорость отправки и загрузки ретранслируемых запросов. 0 означает отсутствие ограничения для этого направления; трафик панели администратора не ограничивается.",
+    "Enable Bandwidth Limit": "Включить ограничение пропускной способности",
+    "Max Upload Rate (Mbps)": "Максимальная скорость отдачи (Мбит/с)",
+    "Max Download Rate (Mbps)": "Максимальная скорость загрузки (Мбит/с)",
+    "Limit on reading request bodies from clients": "Ограничение скорости чтения тела запроса от клиентов",
+    "Limit on writing responses back to clients": "Ограничение скорости записи ответа клиентам",
+    "Body": "Тело",
+    "View body": "Показать тело",
+    "No body sample captured": "Образец тела не сохранён",
+    "Response body sample": "Образец тела ответа",
+    "Latest response text captured when the anomaly was detected": "Последний текст ответа, сохранённый при обнаружении аномалии",
+    "Captured at": "Время сохранения"
   }
 }

@@ -8076,6 +8076,19 @@
     "Last seen": "最近一次",
     "No response anomalies in the last seven days": "最近七天沒有回應異常",
     "Thinking written into the answer": "思考被寫進正文",
-    "Failed to load response anomalies": "載入回應異常失敗"
+    "Failed to load response anomalies": "載入回應異常失敗",
+    "Bandwidth limit": "帶寬限制",
+    "Caps the total upload and download throughput of relay requests. 0 means unlimited in that direction; admin console traffic is not limited.": "限制中繼請求的整體上傳與下載吞吐，0 表示該方向不限速；管理後台流量不受此限制。",
+    "Enable Bandwidth Limit": "啟用帶寬限制",
+    "Max Upload Rate (Mbps)": "最高上行速率（Mbps）",
+    "Max Download Rate (Mbps)": "最高下行速率（Mbps）",
+    "Limit on reading request bodies from clients": "限制從客戶端讀取請求體的速度",
+    "Limit on writing responses back to clients": "限制向客戶端寫回應的速度",
+    "Body": "正文",
+    "View body": "查看正文",
+    "No body sample captured": "未採集到正文",
+    "Response body sample": "回應正文樣本",
+    "Latest response text captured when the anomaly was detected": "異常判定時採集到的最近一次回應正文",
+    "Captured at": "採集時間"
   }
 }

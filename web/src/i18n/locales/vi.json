@@ -8076,6 +8076,19 @@
     "Last seen": "Lần cuối",
     "No response anomalies in the last seven days": "Không có bất thường phản hồi trong bảy ngày qua",
     "Thinking written into the answer": "Suy luận bị ghi vào câu trả lời",
-    "Failed to load response anomalies": "Không tải được bất thường phản hồi"
+    "Failed to load response anomalies": "Không tải được bất thường phản hồi",
+    "Bandwidth limit": "Giới hạn băng thông",
+    "Caps the total upload and download throughput of relay requests. 0 means unlimited in that direction; admin console traffic is not limited.": "Giới hạn tổng thông lượng tải lên và tải xuống của các yêu cầu chuyển tiếp. 0 nghĩa là không giới hạn theo hướng đó; lưu lượng của bảng quản trị không bị giới hạn.",
+    "Enable Bandwidth Limit": "Bật giới hạn băng thông",
+    "Max Upload Rate (Mbps)": "Tốc độ tải lên tối đa (Mbps)",
+    "Max Download Rate (Mbps)": "Tốc độ tải xuống tối đa (Mbps)",
+    "Limit on reading request bodies from clients": "Giới hạn tốc độ đọc phần thân yêu cầu từ máy khách",
+    "Limit on writing responses back to clients": "Giới hạn tốc độ ghi phản hồi về máy khách",
+    "Body": "Nội dung",
+    "View body": "Xem nội dung",
+    "No body sample captured": "Chưa thu được mẫu nội dung",
+    "Response body sample": "Mẫu nội dung phản hồi",
+    "Latest response text captured when the anomaly was detected": "Nội dung phản hồi gần nhất thu được khi phát hiện bất thường",
+    "Captured at": "Thời điểm thu"
   }
 }

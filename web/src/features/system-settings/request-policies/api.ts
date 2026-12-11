@@ -24,6 +24,8 @@ export type ChannelAnomalyStat = {
   kind: string
   count: number
   last_at: number
+  sample_body: string
+  sample_at: number
 }
 export async function getChannelAnomalyStats(days = 7) {
   const response = await api.get<Response<ChannelAnomalyStat[]>>(

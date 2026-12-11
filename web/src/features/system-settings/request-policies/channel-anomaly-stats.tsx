@@ -18,10 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
+import { Dialog } from '@/components/dialog'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
+import { Button } from '@/components/ui/button'
 import {
   Table,
   TableBody,
@@ -32,7 +36,7 @@ import {
 } from '@/components/ui/table'
 
 import { SettingsCard } from '../components/settings-card'
-import { getChannelAnomalyStats } from './api'
+import { getChannelAnomalyStats, type ChannelAnomalyStat } from './api'
 
 const KIND_LABELS: Record<string, string> = {
   thinking_leak: 'Thinking written into the answer',
@@ -40,8 +44,11 @@ const KIND_LABELS: Record<string, string> = {
 
 // 渠道响应异常统计：只读展示最近 7 天各渠道命中「响应体检」的次数，
 // 数据由中继侧的矫正逻辑异步累计，开关仍在渠道编辑页。
+// 每次命中都会顺带留下最近一次的响应正文片段，点「查看正文」确认上游到
+// 底吐了什么（流式只保留触发判定的那一帧）。
 export function ChannelAnomalyStatsCard() {
   const { t } = useTranslation()
+  const [sample, setSample] = useState<ChannelAnomalyStat | null>(null)
   const query = useQuery({
     queryKey: ['channel-anomaly-stats', '7d'],
     queryFn: () => getChannelAnomalyStats(7),
@@ -76,6 +83,7 @@ export function ChannelAnomalyStatsCard() {
             <TableHead>{t('Anomaly')}</TableHead>
             <TableHead className='text-right'>{t('Count')}</TableHead>
             <TableHead className='text-right'>{t('Last seen')}</TableHead>
+            <TableHead className='text-right'>{t('Body')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -93,6 +101,21 @@ export function ChannelAnomalyStatsCard() {
               <TableCell className='text-muted-foreground text-right'>
                 {dayjs.unix(stat.last_at).format('YYYY-MM-DD HH:mm')}
               </TableCell>
+              <TableCell className='text-right'>
+                {stat.sample_body ? (
+                  <Button
+                    variant='outline'
+                    size='sm'
+                    onClick={() => setSample(stat)}
+                  >
+                    {t('View body')}
+                  </Button>
+                ) : (
+                  <span className='text-muted-foreground text-xs'>
+                    {t('No body sample captured')}
+                  </span>
+                )}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -108,6 +131,38 @@ export function ChannelAnomalyStatsCard() {
       )}
     >
       {renderBody()}
+      <Dialog
+        open={sample !== null}
+        onOpenChange={(open) => {
+          if (!open) setSample(null)
+        }}
+        title={t('Response body sample')}
+        description={t(
+          'Latest response text captured when the anomaly was detected'
+        )}
+        contentClassName='sm:max-w-3xl'
+        footer={
+          sample?.sample_body ? (
+            <CopyButton value={sample.sample_body} variant='outline' size='sm'>
+              {t('Copy')}
+            </CopyButton>
+          ) : null
+        }
+      >
+        <div className='space-y-2'>
+          {sample ? (
+            <>
+              <p className='text-muted-foreground text-xs'>
+                {t('Captured at')}:{' '}
+                {dayjs.unix(sample.sample_at).format('YYYY-MM-DD HH:mm:ss')}
+              </p>
+              <pre className='bg-muted/40 max-h-[50vh] overflow-auto rounded-md border p-3 font-mono text-xs whitespace-pre-wrap break-all'>
+                {sample.sample_body}
+              </pre>
+            </>
+          ) : null}
+        </div>
+      </Dialog>
     </SettingsCard>
   )
 }

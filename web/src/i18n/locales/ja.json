@@ -8076,6 +8076,19 @@
     "Last seen": "最終検知",
     "No response anomalies in the last seven days": "直近 7 日間に応答の異常はありません",
     "Thinking written into the answer": "思考が回答本文に混入",
-    "Failed to load response anomalies": "応答の異常を読み込めませんでした"
+    "Failed to load response anomalies": "応答の異常を読み込めませんでした",
+    "Bandwidth limit": "帯域制限",
+    "Caps the total upload and download throughput of relay requests. 0 means unlimited in that direction; admin console traffic is not limited.": "リレーリクエストのアップロードとダウンロードの合計スループットを制限します。0 はその方向を無制限にします。管理画面の通信は対象外です。",
+    "Enable Bandwidth Limit": "帯域制限を有効にする",
+    "Max Upload Rate (Mbps)": "最大アップロード速度 (Mbps)",
+    "Max Download Rate (Mbps)": "最大ダウンロード速度 (Mbps)",
+    "Limit on reading request bodies from clients": "クライアントからリクエスト本文を読み取る速度を制限します",
+    "Limit on writing responses back to clients": "クライアントへ応答を書き込む速度を制限します",
+    "Body": "本文",
+    "View body": "本文を表示",
+    "No body sample captured": "本文サンプルは未取得です",
+    "Response body sample": "応答本文のサンプル",
+    "Latest response text captured when the anomaly was detected": "異常を検出したときに取得した最新の応答本文",
+    "Captured at": "取得日時"
   }
 }
