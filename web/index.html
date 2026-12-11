@@ -1,21 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="google" content="notranslate" />
 
-    <!-- Primary Meta Tags -->
+    <!-- 兜底 TDK：直接打开本文件（bun dev）或没有 Go 服务端时用它。
+         生产环境返回首页前，middleware/frontend_seo.go 会把两个标记之间
+         整块换成当前路径对应的标题、描述、canonical、分享卡片与结构化
+         数据，并给不执行 JS 的爬虫补一段 noscript 正文。 -->
+    <!--YNAI_SEO_START-->
     <title>New API</title>
     <meta name="title" content="New API" />
-    <!-- 首屏品牌占位：服务端在返回 HTML 前把它换成站点名与 logo 的同步脚本，
-         避免先渲染默认站点名和默认 logo 再被 /api/status 替换（见
-         middleware/frontend_static.go 的 injectIndexBrand）。 -->
-    <!--YNAI_BRAND_BOOT-->
     <meta
       name="description"
       content="Unified AI API gateway and admin dashboard."
     />
+    <!--YNAI_SEO_END-->
+    <!-- 首屏品牌占位：服务端在返回 HTML 前把它换成站点名与 logo 的同步脚本，
+         避免先渲染默认站点名和默认 logo 再被 /api/status 替换（见
+         middleware/frontend_static.go 的 injectIndexBrand）。
+         注意：这个占位必须留在上面 TDK 标记之外，否则会被整块替换掉。 -->
+    <!--YNAI_BRAND_BOOT-->
 
     <meta name="theme-color" content="#fff" />
     <!-- Resolve the theme before first paint so the page never flashes light
@@ -41,5 +47,6 @@
 
   <body>
     <div id="root" translate="no" class="notranslate"></div>
+    <!--YNAI_SEO_NOSCRIPT-->
   </body>
 </html>

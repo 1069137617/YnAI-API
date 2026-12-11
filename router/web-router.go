@@ -23,6 +23,11 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 	// 首页内容在一次构建里是常量，用内容算一次弱 ETag 供 304 协商。
 	indexETag := common.ETagFor("web-index", string(assets.IndexPage))
 
+	// 搜索引擎入口：抓取规则与站点地图先于静态文件与客户端路由注册，
+	// 否则会被 NoRoute 里的外壳页接走。
+	router.GET("/robots.txt", middleware.ServeSEORobotsTxt)
+	router.GET("/sitemap.xml", middleware.ServeSEOSitemapXML)
+
 	router.NoRoute(
 		pluginDispatcher,
 		middleware.RouteTag("web"),

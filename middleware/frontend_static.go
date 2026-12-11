@@ -184,6 +184,8 @@ func injectIndexBrand(indexPage []byte, etag string) ([]byte, string) {
 // 而不必重新下发整个文档。
 func ServeFrontendIndexPage(c *gin.Context, indexPage []byte, etag string) {
 	indexPage, etag = injectIndexBrand(indexPage, etag)
+	// 品牌注入之后再按路径改写 TDK，两步都只替换各自圈定的占位，互不吞并。
+	indexPage, etag = injectIndexSEO(c, indexPage, etag)
 	header := c.Writer.Header()
 	header.Set("Cache-Control", "no-cache")
 	header.Set("ETag", etag)
