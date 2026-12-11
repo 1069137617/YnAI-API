@@ -125,6 +125,23 @@ function LegalLinks(props: { leadingSeparator?: boolean }) {
   )
 }
 
+// 本站源码地址：AGPL-3.0 §13 要求向网络用户提供对应源码，页脚给显眼入口。
+const SOURCE_CODE_URL = 'https://github.com/1069137617/YnAI-API'
+
+function SourceCodeLink() {
+  const { t } = useTranslation()
+  return (
+    <a
+      href={SOURCE_CODE_URL}
+      target='_blank'
+      rel='noopener noreferrer'
+      className='text-foreground/70 hover:text-foreground font-medium transition-colors'
+    >
+      {t('Source code')}
+    </a>
+  )
+}
+
 // inline=true returns just the inner span for composition in a parent flex
 // row. inline=false wraps in a centered/right-aligned div (default).
 function ProjectAttribution(props: { currentYear: number; inline?: boolean }) {
@@ -141,6 +158,8 @@ function ProjectAttribution(props: { currentYear: number; inline?: boolean }) {
         {t('New API')}
       </a>
       . {t(NEW_API_FOOTER_ATTRIBUTION_KEY)}
+      {' · '}
+      <SourceCodeLink />
     </span>
   )
   if (props.inline) {
@@ -325,6 +344,8 @@ export function Footer(props: FooterProps) {
                 </a>
                 {' · '}
                 {t(NEW_API_FOOTER_ATTRIBUTION_KEY)}
+                {' · '}
+                <SourceCodeLink />
               </span>
             ) : (
               <span>
