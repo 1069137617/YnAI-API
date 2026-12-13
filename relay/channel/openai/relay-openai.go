@@ -182,6 +182,8 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		}
 	}
 
+	finishStreamGuard(info)
+
 	if info.RelayFormat == types.RelayFormatOpenAI {
 		if shouldSendLastResp {
 			lastStreamData = flushStreamGuard(info, lastStreamData)

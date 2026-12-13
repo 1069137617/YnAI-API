@@ -89,6 +89,20 @@ func IncreaseChannelAnomaly(channelId int, kind string, sample string, now int64
 	}).Create(&row).Error
 }
 
+// UpdateChannelAnomalySample 只覆盖某渠道某类异常当天的正文样本，不动计数。
+// 流式响应要跨多帧累积样本，判定时先记一次计数，收尾时再用完整样本覆盖。
+func UpdateChannelAnomalySample(channelId int, kind string, sample string, now int64) error {
+	if sample == "" {
+		return nil
+	}
+	return DB.Model(&ChannelAnomaly{}).
+		Where("channel_id = ? AND kind = ? AND day = ?", channelId, kind, channelAnomalyDay(now)).
+		Updates(map[string]any{
+			"sample_body": sample,
+			"sample_at":   now,
+		}).Error
+}
+
 // GetChannelAnomalyStatsSince 读取 fromDay（含）之后按渠道与类型聚合的统计，
 // 一并带出渠道名与最近一次采集到的正文样本，避免前端再查一次渠道列表。
 func GetChannelAnomalyStatsSince(fromDay string) ([]ChannelAnomalyStat, error) {

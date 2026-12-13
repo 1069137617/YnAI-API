@@ -154,3 +154,18 @@ func TestGuardResponseMessageStripsThinkingTags(t *testing.T) {
 	assert.False(t, guardResponseMessage(info, normal))
 	assert.Equal(t, "普通回答", normal.StringContent())
 }
+
+// 流式样本必须跨帧累积：判定帧只有「<thinking>」本身，收尾时才有诊断价值。
+func TestGuardStreamResponseAccumulatesSampleAcrossChunks(t *testing.T) {
+	info := guardInfo("strip")
+	guardFeed(info,
+		guardChunk("<thinking>"),
+		guardChunk("先确认用户要的是网关侧矫正"),
+		guardChunk("</thinking>最终答案"),
+	)
+	assert.Equal(t, "<thinking>先确认用户要的是网关侧矫正</thinking>最终答案", info.ResponseGuard.SampleBuf)
+
+	finishStreamGuard(info)
+	assert.True(t, info.ResponseGuard.SampleSent)
+	assert.Equal(t, "<thinking>先确认用户要的是网关侧矫正</thinking>最终答案", info.ResponseGuard.SampleBuf)
+}

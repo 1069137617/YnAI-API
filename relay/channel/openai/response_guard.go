@@ -30,6 +30,9 @@ import (
 const (
 	thinkingOpenTag  = "<thinking>"
 	thinkingCloseTag = "</thinking>"
+	// guardSampleLimit 流式样本在内存里累积的上限（字节）。统计表样本列本身只留
+	// 2000 字节，多留一截是为了让截断落在完整语义之后，够看清上游到底吐了什么。
+	guardSampleLimit = 4096
 )
 
 // responseGuardEnabled 报告当前渠道是否要矫正「思考被写进正文」的响应。
@@ -70,6 +73,10 @@ func guardStreamResponse(info *relaycommon.RelayInfo, resp *dto.ChatCompletionsS
 		if !info.ResponseGuard.Leaking {
 			continue
 		}
+		// 流式正文分散在很多帧里，累积原文供收尾时覆盖统计表的样本。
+		if len(info.ResponseGuard.SampleBuf) < guardSampleLimit {
+			info.ResponseGuard.SampleBuf += content
+		}
 		stripped, removed := stripThinkingTags(content, &info.ResponseGuard.Carry)
 		info.ResponseGuard.Hits += removed
 		if stripped != content {
@@ -78,6 +85,23 @@ func guardStreamResponse(info *relaycommon.RelayInfo, resp *dto.ChatCompletionsS
 		}
 	}
 	return changed
+}
+
+// finishStreamGuard 在流结束时把累积到的原文写回统计行的样本列。触发判定的
+// 首帧往往只有「<thinking>」本身，没有诊断价值；计数已在判定时记过，这里只
+// 覆盖样本，不重复计数。必须在 flushStreamGuard 之前调用（后者会清掉 Leaking）。
+func finishStreamGuard(info *relaycommon.RelayInfo) {
+	if info == nil || !info.HasChannelMeta() {
+		return
+	}
+	if !info.ResponseGuard.Leaking || info.ResponseGuard.SampleSent {
+		return
+	}
+	info.ResponseGuard.SampleSent = true
+	if info.ResponseGuard.SampleBuf == "" {
+		return
+	}
+	service.UpdateChannelAnomalySample(info.ChannelMeta.ChannelId, service.ChannelAnomalyThinkingLeak, info.ResponseGuard.SampleBuf)
 }
 
 // guardResponseMessage 对非流式响应做同一套矫正，返回是否改动了正文。

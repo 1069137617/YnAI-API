@@ -71,3 +71,33 @@ func TestIncreaseChannelAnomalyKeepsLatestSample(t *testing.T) {
 	assert.Equal(t, "<thinking>第二次", stats[0].SampleBody)
 	assert.Equal(t, day+2, stats[0].SampleAt)
 }
+
+// 收尾补样本只覆盖样本列，计数与首次命中时间保持不变。
+func TestUpdateChannelAnomalySampleKeepsCount(t *testing.T) {
+	previousDB := model.DB
+	t.Cleanup(func() {
+		model.DB = previousDB
+	})
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	model.DB = db
+	require.NoError(t, db.AutoMigrate(&model.ChannelAnomaly{}, &model.Channel{}))
+	require.NoError(t, db.Create(&model.Channel{Id: 31, Name: "DeepSeek（稳定）", Key: "test-key"}).Error)
+
+	day := int64(1_800_000_000)
+	require.NoError(t, model.IncreaseChannelAnomaly(31, ChannelAnomalyThinkingLeak, "<thinking>", day))
+	require.NoError(t, model.UpdateChannelAnomalySample(31, ChannelAnomalyThinkingLeak, "<thinking>这次带完整正文</thinking>", day+60))
+
+	stats, err := model.GetChannelAnomalyStatsSince("2000-01-01")
+	require.NoError(t, err)
+	require.Len(t, stats, 1)
+	assert.Equal(t, int64(1), stats[0].Count)
+	assert.Equal(t, "<thinking>这次带完整正文</thinking>", stats[0].SampleBody)
+	assert.Equal(t, day+60, stats[0].SampleAt)
+
+	var row model.ChannelAnomaly
+	require.NoError(t, db.First(&row).Error)
+	assert.Equal(t, day, row.FirstAt)
+	assert.Equal(t, day, row.LastAt)
+}

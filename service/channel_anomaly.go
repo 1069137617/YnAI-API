@@ -40,6 +40,8 @@ type channelAnomalyEvent struct {
 	channelId int
 	kind      string
 	sample    string
+	// sampleOnly 表示只覆盖样本不累加计数：流式响应收尾补样本时用。
+	sampleOnly bool
 }
 
 var (
@@ -47,10 +49,39 @@ var (
 	channelAnomalyQueue chan channelAnomalyEvent
 )
 
+// startChannelAnomalyWorker 起唯一的消费协程。队列是单协程顺序消费的，
+// 所以「先记计数、后覆盖样本」两个事件入队顺序即落库顺序。
+func startChannelAnomalyWorker() {
+	channelAnomalyQueue = make(chan channelAnomalyEvent, 1024)
+	go func() {
+		for event := range channelAnomalyQueue {
+			var err error
+			if event.sampleOnly {
+				err = model.UpdateChannelAnomalySample(event.channelId, event.kind, event.sample, common.GetTimestamp())
+			} else {
+				err = model.IncreaseChannelAnomaly(event.channelId, event.kind, event.sample, common.GetTimestamp())
+			}
+			if err != nil {
+				common.SysLog(common.LogText("record channel anomaly failed: %s", err.Error()))
+			}
+		}
+	}()
+}
+
 // RecordChannelAnomaly 异步累计一次渠道响应异常，并保留这次响应的正文片段
 // （sample 为空表示这次没采到正文）。统计失败、队列积压都不影响中继路径：
 // 队列满时直接丢弃，宁可少记一次也不拖慢响应。
 func RecordChannelAnomaly(channelId int, kind string, sample string) {
+	enqueueChannelAnomaly(channelId, kind, sample, false)
+}
+
+// UpdateChannelAnomalySample 用更完整的正文样本覆盖当天已记录的行，不累加计数。
+// 与 RecordChannelAnomaly 共用同一个队列，保证插入在前、覆盖在后。
+func UpdateChannelAnomalySample(channelId int, kind string, sample string) {
+	enqueueChannelAnomaly(channelId, kind, sample, true)
+}
+
+func enqueueChannelAnomaly(channelId int, kind string, sample string, sampleOnly bool) {
 	if channelId <= 0 || kind == "" {
 		return
 	}
@@ -59,18 +90,9 @@ func RecordChannelAnomaly(channelId int, kind string, sample string) {
 		return
 	}
 	sample = truncateChannelAnomalySample(sample)
-	channelAnomalyOnce.Do(func() {
-		channelAnomalyQueue = make(chan channelAnomalyEvent, 1024)
-		go func() {
-			for event := range channelAnomalyQueue {
-				if err := model.IncreaseChannelAnomaly(event.channelId, event.kind, event.sample, common.GetTimestamp()); err != nil {
-					common.SysLog(common.LogText("record channel anomaly failed: %s", err.Error()))
-				}
-			}
-		}()
-	})
+	channelAnomalyOnce.Do(startChannelAnomalyWorker)
 	select {
-	case channelAnomalyQueue <- channelAnomalyEvent{channelId: channelId, kind: kind, sample: sample}:
+	case channelAnomalyQueue <- channelAnomalyEvent{channelId: channelId, kind: kind, sample: sample, sampleOnly: sampleOnly}:
 	default:
 	}
 }

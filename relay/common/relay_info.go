@@ -46,6 +46,11 @@ type ResponseGuardState struct {
 	Carry string
 	// Hits 是本条响应里剥掉的标签个数，用于日志打点。
 	Hits int
+	// SampleBuf 累积本条响应泄漏进正文的原文片段。流式正文分散在很多帧里，
+	// 触发判定的首帧往往只有「<thinking>」本身，必须逐帧累积才有诊断价值。
+	SampleBuf string
+	// SampleSent 表示收尾时已经把累积样本覆盖过统计行，避免重复写库。
+	SampleSent bool
 }
 
 const (
