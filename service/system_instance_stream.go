@@ -133,18 +133,38 @@ func StartSystemInstanceStreamSubscriber(ctx context.Context) {
 	})
 }
 
-// SystemInstanceSnapshot 读一次实例表并换算成带状态与带宽的响应；REST 与推送共用。
+// SystemInstanceSnapshot 读一次实例表并换算成带状态与实时采样的响应；REST 与推送共用。
 func SystemInstanceSnapshot() ([]model.SystemInstanceResponse, error) {
 	instances, err := model.ListSystemInstances()
 	if err != nil {
 		return nil, err
 	}
-	now := common.GetTimestamp()
+	return LiveSystemInstanceResponses(instances, common.GetTimestamp()), nil
+}
+
+// LiveSystemInstanceResponses 把心跳行换算成响应，并用本进程此刻的采样覆盖本节点这一行。
+// 只有本节点能拿到秒级新值：其他节点的最新采样必须靠它们各自的心跳跨进程带过来。
+func LiveSystemInstanceResponses(instances []*model.SystemInstance, now int64) []model.SystemInstanceResponse {
 	responses := make([]model.SystemInstanceResponse, 0, len(instances))
 	for _, instance := range instances {
 		responses = append(responses, instance.ToResponse(now))
 	}
-	return responses, nil
+	info, err := BuildCurrentSystemInstanceInfo()
+	if err != nil {
+		return responses
+	}
+	for i := range responses {
+		if responses[i].NodeName != info.Node.Name {
+			continue
+		}
+		// 本进程正在服务这条连接，活着是既定事实；状态与心跳时间一并用当前值，
+		// 免得面板显示「资源每秒在变、最近心跳却停在 10 秒前」。
+		responses[i].Info = info
+		responses[i].LastSeenAt = now
+		responses[i].Status = model.SystemInstanceStatusOnline
+		break
+	}
+	return responses
 }
 
 func (hub *systemInstanceStreamHub) wake() {

@@ -16,8 +16,9 @@ import (
 	"github.com/bytedance/gopkg/util/gopool"
 )
 
-// 心跳间隔决定控制台看到状态与带宽的粒度。10 秒一次写入对单机 MySQL 是 0.1 QPS，
-// stale 判定仍按 model.SystemInstanceStaleAfterSeconds（90 秒），容得下 9 次丢心跳。
+// 心跳只负责把节点登记进数据库：10 秒一次写入对单机 MySQL 是 0.1 QPS，stale 判定仍按
+// model.SystemInstanceStaleAfterSeconds（90 秒），容得下 9 次丢心跳。控制台的秒级新值
+// 来自推送层对本机采样的实时叠加，不靠提高心跳频率换。
 const systemInstanceReportInterval = 10 * time.Second
 
 var systemInstanceReporterOnce sync.Once
@@ -96,11 +97,27 @@ func StartSystemInstanceReporter() {
 func ReportCurrentSystemInstance() error {
 	systemInstanceReportMu.Lock()
 	defer systemInstanceReportMu.Unlock()
+	info, err := BuildCurrentSystemInstanceInfo()
+	if err != nil {
+		return err
+	}
+	if err := model.UpsertSystemInstance(info.Node.Name, info, common.StartTime, common.GetTimestamp()); err != nil {
+		return err
+	}
+	// 落库后立刻唤醒推送订阅者，控制台不必等下一次轮询周期。
+	NotifySystemInstanceChanged()
+	return nil
+}
+
+// BuildCurrentSystemInstanceInfo 汇总本节点此刻的身份、版本与资源采样。
+// 心跳落库决定集群注册表的更新粒度，控制台推送需要秒级新值；两处共用同一份构造
+// 逻辑，避免各自拼字段导致口径漂移。
+func BuildCurrentSystemInstanceInfo() (SystemInstanceInfo, error) {
 	identity := common.GetNodeIdentity()
 	hostname, hostnameErr := os.Hostname()
 	if strings.TrimSpace(identity.Name) == "" {
 		if hostnameErr != nil || strings.TrimSpace(hostname) == "" {
-			return fmt.Errorf("system instance node name is empty")
+			return SystemInstanceInfo{}, fmt.Errorf("system instance node name is empty")
 		}
 		identity.Name = hostname
 		identity.Source = common.NodeNameSourceHostname
@@ -110,7 +127,7 @@ func ReportCurrentSystemInstance() error {
 	systemStatus := common.GetSystemStatus()
 	diskInfo := common.GetDiskSpaceInfo()
 	throughput := common.GetNetThroughput()
-	info := SystemInstanceInfo{
+	return SystemInstanceInfo{
 		SchemaVersion: 1,
 		Node:          identity,
 		Role: SystemInstanceRoleInfo{
@@ -146,13 +163,7 @@ func ReportCurrentSystemInstance() error {
 			},
 		},
 		Sync: NodeSyncStates(),
-	}
-	if err := model.UpsertSystemInstance(identity.Name, info, common.StartTime, common.GetTimestamp()); err != nil {
-		return err
-	}
-	// 落库后立刻唤醒推送订阅者，控制台不必等下一次轮询周期。
-	NotifySystemInstanceChanged()
-	return nil
+	}, nil
 }
 
 func reportSystemInstanceWithLog() {

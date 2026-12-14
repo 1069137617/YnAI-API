@@ -191,32 +191,30 @@ func TestContainerMemoryUsageFallsBackWhenUnavailable(t *testing.T) {
 func TestSystemOverloadRequiresConsecutiveSamples(t *testing.T) {
 	config := PerformanceMonitorConfig{Enabled: true, CPUThreshold: 90, MemoryThreshold: 90, DiskThreshold: 95}
 	now := time.Date(2026, 9, 11, 3, 0, 0, 0, time.UTC)
-	cpuSamples := []struct {
-		usage        float64
-		wantOverload bool
-	}{
-		{usage: 95, wantOverload: false},
-		{usage: 95, wantOverload: false},
-		{usage: 95, wantOverload: true},
-		{usage: 95, wantOverload: true},
-		{usage: 50, wantOverload: false}, // 回落即恢复
-		{usage: 95, wantOverload: false}, // 重新累计
-		{usage: 95, wantOverload: false},
-		{usage: 95, wantOverload: true},
+	var detector overloadDetector
+
+	// 采样一次并返回本次采样之后的过载判定，便于按采样次数断言。
+	feed := func(usage float64) *SystemOverload {
+		status := SystemStatus{CPUUsage: usage, SampledAt: now}
+		detector.mark(&status, config)
+		return CheckSystemOverload(status, config, now)
 	}
 
-	var detector overloadDetector
-	for i, sample := range cpuSamples {
-		status := SystemStatus{CPUUsage: sample.usage, SampledAt: now}
-		detector.mark(&status, config)
-		overload := CheckSystemOverload(status, config, now)
-		if !sample.wantOverload {
-			assert.Nil(t, overload, "sample %d", i+1)
-			continue
-		}
-		require.NotNil(t, overload, "sample %d", i+1)
-		assert.Equal(t, "system_cpu_overloaded", overload.Code)
+	// 连续超阈值的前 N-1 次只累计，不判定过载；第 N 次才熔断。
+	below := overloadConsecutiveSamples - 1
+	for i := range below {
+		require.Nil(t, feed(95), "sample %d", i+1)
 	}
+	overload := feed(95)
+	require.NotNil(t, overload)
+	assert.Equal(t, "system_cpu_overloaded", overload.Code)
+	require.NotNil(t, feed(95), "持续超阈值时保持熔断")
+
+	require.Nil(t, feed(50), "回落到阈值以下立即恢复")
+	for i := range below {
+		require.Nil(t, feed(95), "resample %d", i+1)
+	}
+	require.NotNil(t, feed(95), "重新累计到 N 次后再次熔断")
 }
 
 func TestCheckSystemOverload(t *testing.T) {

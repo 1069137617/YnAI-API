@@ -67,10 +67,12 @@ var latestSystemStatus atomic.Value
 var latestNetThroughput atomic.Value
 
 const (
-	systemMonitorInterval = 5 * time.Second
-	// 连续 3 次采样（约 15 秒）仍高于阈值才判定过载，
+	// 采样间隔同时决定实例面板能看到的资源粒度：控制台按秒推送，采样也必须每秒一次，
+	// 否则每秒推出去的只是几秒前的旧值。单次采样只读几个 cgroup/proc 文件，开销可忽略。
+	systemMonitorInterval = time.Second
+	// 连续 15 次采样（约 15 秒）仍高于阈值才判定过载，
 	// 任一采样回落到阈值以下即恢复，避免瞬时尖峰打满重试。
-	overloadConsecutiveSamples = 3
+	overloadConsecutiveSamples = 15
 	// 采样超过该时长未刷新（监控未运行或被阻塞）时，哨兵不据此熔断。
 	systemStatusMaxAge = 30 * time.Second
 )

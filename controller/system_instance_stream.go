@@ -42,9 +42,10 @@ const (
 	// systemInstanceStreamMaxLifetime 主动断开长连接，避免经过未知代理时留下僵死会话；
 	// 前端会自动重连并拿到新快照。
 	systemInstanceStreamMaxLifetime = 30 * time.Minute
-	// systemInstanceStreamRefresh 是兜底重算周期：节点掉线后不再有心跳事件，
-	// 只有定时重算才能把 online→stale 的转换推给控制台。
-	systemInstanceStreamRefresh = 5 * time.Second
+	// systemInstanceStreamLiveInterval 是实时推送间隔：每秒用本机采样重算一次快照，
+	// 心跳落库仍按 10 秒一次，秒级新鲜度由内存采样提供；节点掉线后不再有心跳事件，
+	// online→stale 的转换也由这次重算带出去。
+	systemInstanceStreamLiveInterval = time.Second
 )
 
 type systemInstanceStreamMessage struct {
@@ -59,8 +60,10 @@ type systemInstanceStreamMessage struct {
 // Sec-WebSocket-Protocol，由 middleware.DashboardWebSocketAuth 搬到请求头后走
 // 标准 RootAuth 链路，因此这里不再重复校验身份。
 //
-// 推送时机：节点心跳落库后立即唤醒（跨节点经 Redis 广播），另有 5 秒定时重算
-// 兜住节点静默导致的 stale 变化；快照内容没变就不发，保持连接安静。
+// 推送时机：固定每秒一帧，用本机最新采样重算（CPU、内存、磁盘、上下行带宽）。
+// 心跳落库经 Redis 广播唤醒其他节点后只标记实例行需要重读，由下一拍合并推送，
+// 因此推送节奏不会因为心跳插进来而抖出两帧。实例行只在心跳变化时重读，一条控制台
+// 连接不会把数据库打成每秒一查；快照内容没变就不发，保持连接安静。
 func StreamSystemInstances(c *gin.Context) {
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: 15 * time.Second,
@@ -87,15 +90,26 @@ func StreamSystemInstances(c *gin.Context) {
 	changes, unsubscribe := service.SubscribeSystemInstanceChanges()
 	defer unsubscribe()
 
-	var lastPayload []byte
-	// push 读一次快照，内容有变化才写给客户端；返回 false 表示连接已不可用。
-	push := func() bool {
-		instances, err := service.SystemInstanceSnapshot()
+	// 实例行在连接内缓存，只在心跳变化时重读；每秒的推送用本机采样覆盖本节点，
+	// 于是数据库读次数与心跳频率一致（10 秒一次），与推送频率无关。
+	var instances []*model.SystemInstance
+	loadInstances := func() bool {
+		loaded, err := model.ListSystemInstances()
 		if err != nil {
-			logger.LogWarn(c, common.LogText("failed to read system instance snapshot: %s", err.Error()))
-			return true
+			logger.LogWarn(c, common.LogText("failed to read system instance rows: %s", err.Error()))
+			return false
 		}
-		payload, err := common.Marshal(instances)
+		instances = loaded
+		return true
+	}
+	// 重读失败时保留上次的行并在下一拍重试。
+	dirty := !loadInstances()
+
+	var lastPayload []byte
+	// push 用缓存的心跳行重算快照，内容有变化才写给客户端；返回 false 表示连接已不可用。
+	push := func() bool {
+		responses := service.LiveSystemInstanceResponses(instances, common.GetTimestamp())
+		payload, err := common.Marshal(responses)
 		if err != nil {
 			return true
 		}
@@ -106,7 +120,7 @@ func StreamSystemInstances(c *gin.Context) {
 		_ = conn.SetWriteDeadline(time.Now().Add(systemInstanceStreamWriteTimeout))
 		message := systemInstanceStreamMessage{
 			Type:       "snapshot",
-			Instances:  instances,
+			Instances:  responses,
 			ServerTime: common.GetTimestamp(),
 		}
 		return conn.WriteJSON(message) == nil
@@ -134,8 +148,8 @@ func StreamSystemInstances(c *gin.Context) {
 
 	pingTicker := time.NewTicker(systemInstanceStreamPingInterval)
 	defer pingTicker.Stop()
-	refreshTicker := time.NewTicker(systemInstanceStreamRefresh)
-	defer refreshTicker.Stop()
+	liveTicker := time.NewTicker(systemInstanceStreamLiveInterval)
+	defer liveTicker.Stop()
 	lifetime := time.NewTimer(systemInstanceStreamMaxLifetime)
 	defer lifetime.Stop()
 
@@ -151,10 +165,12 @@ func StreamSystemInstances(c *gin.Context) {
 			)
 			return
 		case <-changes:
-			if !push() {
-				return
+			// 心跳变化只标记需要重读，由下一拍统一推送，避免同一秒发出两帧。
+			dirty = true
+		case <-liveTicker.C:
+			if dirty && loadInstances() {
+				dirty = false
 			}
-		case <-refreshTicker.C:
 			if !push() {
 				return
 			}

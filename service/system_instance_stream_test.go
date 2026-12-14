@@ -104,3 +104,46 @@ func TestSystemInstanceSnapshotReportsStatusAndBandwidth(t *testing.T) {
 	// Info 原样透传，前端按 JSON 键读取网络指标。
 	assert.Contains(t, byNode["node-online"].Info, "resources")
 }
+
+// 面板每秒推送的新鲜度来自本机采样：本节点这一行用实时值覆盖并重置心跳时间，
+// 其他节点仍按各自心跳换算状态。
+func TestLiveSystemInstanceResponsesOverlaysLocalNode(t *testing.T) {
+	useNodeSync(t)
+	common.NodeName = "node-local"
+
+	now := common.GetTimestamp()
+	require.NoError(t, model.UpsertSystemInstance("node-local", map[string]any{
+		"schema_version": 1,
+		"resources": map[string]any{
+			"cpu": map[string]any{"usage_percent": 1.0},
+		},
+	}, now-3600, now-600))
+	require.NoError(t, model.UpsertSystemInstance("node-remote", map[string]any{
+		"schema_version": 1,
+		"resources": map[string]any{
+			"cpu": map[string]any{"usage_percent": 2.0},
+		},
+	}, now-3600, now-model.SystemInstanceStaleAfterSeconds-5))
+
+	instances, err := model.ListSystemInstances()
+	require.NoError(t, err)
+	responses := LiveSystemInstanceResponses(instances, now)
+	require.Len(t, responses, 2)
+
+	byNode := map[string]model.SystemInstanceResponse{}
+	for _, response := range responses {
+		byNode[response.NodeName] = response
+	}
+
+	local := byNode["node-local"]
+	assert.Equal(t, model.SystemInstanceStatusOnline, local.Status)
+	assert.Equal(t, now, local.LastSeenAt)
+	info, ok := local.Info.(SystemInstanceInfo)
+	require.True(t, ok, "本节点这一行换成实时采样")
+	assert.Equal(t, "node-local", info.Node.Name)
+	assert.Equal(t, 1, info.SchemaVersion)
+
+	remote := byNode["node-remote"]
+	assert.Equal(t, model.SystemInstanceStatusStale, remote.Status)
+	assert.Equal(t, now-model.SystemInstanceStaleAfterSeconds-5, remote.LastSeenAt)
+}
