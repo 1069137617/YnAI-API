@@ -8089,6 +8089,11 @@
     "No body sample captured": "本文サンプルは未取得です",
     "Response body sample": "応答本文のサンプル",
     "Latest response text captured when the anomaly was detected": "異常を検出したときに取得した最新の応答本文",
-    "Captured at": "取得日時"
+    "Captured at": "取得日時",
+    "Failed to rename the group": "グループ名の変更に失敗しました",
+    "Save one group rename at a time. Deleting and adding groups in the same save cannot be matched.": "グループ名の変更は 1 回の保存につき 1 件にしてください。同じ保存で削除と追加を行うと対応関係を判別できません。",
+    "Rename group and migrate data": "グループ名を変更してデータを移行",
+    "Group \"{{from}}\" will be renamed to \"{{to}}\". Users, keys, channels, and subscriptions bound to the old name move to the new one.": "グループ「{{from}}」を「{{to}}」に変更します。旧名に紐づくユーザー、キー、チャネル、サブスクリプションもまとめて移行されます。",
+    "Rename and save": "変更して保存"
   }
 }

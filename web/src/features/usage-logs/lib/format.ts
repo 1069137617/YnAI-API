@@ -413,11 +413,19 @@ export function getLogCacheHitStat(
 }
 
 /**
+ * 命中率展示上限：即使全部输入都命中缓存也只显示 99.9%。
+ * 按用户要求，不使用 100%，避免把「这一条刚好全命中」读成「缓存永远不会漏」。
+ */
+export const MAX_CACHE_HIT_RATE_DISPLAY = 99.9
+
+/**
  * 命中率展示格式：固定一位小数，保证同一列里的百分比位数一致。
+ * 先压上限再取整，避免 99.96% 这类值四舍五入后冒出 100.0%。
  */
 export function formatCacheHitRate(rate: number): string {
   if (!Number.isFinite(rate)) return '-'
-  return `${Math.min(100, Math.max(0, rate)).toFixed(1)}%`
+  const clamped = Math.min(MAX_CACHE_HIT_RATE_DISPLAY, Math.max(0, rate))
+  return `${clamped.toFixed(1)}%`
 }
 
 export type CacheHitRateVariant = 'success' | 'warning' | 'neutral'

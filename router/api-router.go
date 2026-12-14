@@ -414,6 +414,8 @@ func SetApiRouter(router *gin.Engine) {
 		groupRoute.Use(middleware.AdminAuth())
 		{
 			groupRoute.GET("/", controller.GetGroups)
+			// 改名会改动全局分组配置与用户/令牌/渠道数据，只允许 root 操作。
+			groupRoute.POST("/rename", middleware.RootAuth(), controller.RenameGroup)
 		}
 
 		prefillGroupRoute := apiRouter.Group("/prefill_group")

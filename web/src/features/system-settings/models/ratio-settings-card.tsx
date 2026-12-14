@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -38,12 +38,19 @@ import {
 import { pricingOptions } from '@/features/model-pricing/pricing'
 import { useMediaQuery } from '@/hooks'
 import { handleServerError } from '@/lib/handle-server-error'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
+import { renameGroup } from '../api'
 import { SettingsPageTitleStatusPortal } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
 import { positiveIntegerSchema } from '../utils/numeric-field'
 import { GroupRatioForm } from './group-ratio-form'
+import {
+  analyzeGroupRename,
+  renameGroupReferences,
+  type GroupRename,
+} from './group-rename'
 import { ModelRatioForm } from './model-ratio-form'
 import { ToolPriceSettings } from './tool-price-settings'
 import { UpstreamRatioSync } from './upstream-ratio-sync'
@@ -175,7 +182,13 @@ export function RatioSettingsCard({
   const { t } = useTranslation()
   const isMobile = useMediaQuery('(max-width: 639px)')
   const updateOption = useUpdateOption()
+  const queryClient = useQueryClient()
   const [confirmOpen, setConfirmOpen] = useState(false)
+  // 检测到分组改名时先让管理员确认，再迁移用户、令牌、渠道与订阅。
+  const [pendingGroupRename, setPendingGroupRename] = useState<{
+    values: GroupFormValues
+    rename: GroupRename
+  } | null>(null)
 
   const pricingQuery = useModelPricing()
   const savePricing = useSaveModelPricing()
@@ -409,8 +422,8 @@ export function RatioSettingsCard({
     [t, updateOption, pricingBaseline, savePricing, pricingQuery]
   )
 
-  const saveGroupRatios = useCallback(
-    async (values: GroupFormValues) => {
+  const applyGroupSave = useCallback(
+    async (values: GroupFormValues, renames: GroupRename[]) => {
       const normalized = {
         GroupRatio: normalizeJsonString(values.GroupRatio),
         TopupGroupRatio: normalizeJsonString(values.TopupGroupRatio),
@@ -424,6 +437,19 @@ export function RatioSettingsCard({
         ),
       }
 
+      // 分组改名后，引用型配置里的旧名字也要跟着改，否则保存会把旧分组写回去。
+      const references = renames.reduce(
+        (sources, rename) => renameGroupReferences(sources, rename),
+        {
+          AutoGroups: normalized.AutoGroups,
+          GroupGroupRatio: normalized.GroupGroupRatio,
+          GroupSpecialUsableGroup: normalized.GroupSpecialUsableGroup,
+        }
+      )
+      normalized.AutoGroups = references.AutoGroups
+      normalized.GroupGroupRatio = references.GroupGroupRatio
+      normalized.GroupSpecialUsableGroup = references.GroupSpecialUsableGroup
+
       // Map form field names to API keys (most are 1:1, except GroupSpecialUsableGroup)
       const apiKeyMap: Record<string, string> = {
         GroupSpecialUsableGroup:
@@ -436,14 +462,58 @@ export function RatioSettingsCard({
         (key) => normalized[key] !== groupNormalizedDefaults.current[key]
       )
 
+      try {
+        for (const rename of renames) {
+          await requireServerSuccess(await renameGroup(rename))
+        }
+      } catch (error) {
+        handleServerError(error, t('Failed to rename the group'))
+        return
+      }
+
       for (const key of updates) {
         const apiKey = apiKeyMap[key] || key
         await updateOption.mutateAsync({ key: apiKey, value: normalized[key] })
       }
 
       groupNormalizedDefaults.current = normalized
+      if (renames.length > 0) {
+        queryClient.invalidateQueries({ queryKey: ['system-options'] })
+      }
     },
-    [updateOption]
+    [queryClient, t, updateOption]
+  )
+
+  // 保存时如果检测到分组改名，先确认再迁移数据，避免已绑定旧分组的令牌失效。
+  const saveGroupRatios = useCallback(
+    async (values: GroupFormValues) => {
+      const analysis = analyzeGroupRename(
+        {
+          GroupRatio: groupNormalizedDefaults.current.GroupRatio,
+          UserUsableGroups: groupNormalizedDefaults.current.UserUsableGroups,
+          TopupGroupRatio: groupNormalizedDefaults.current.TopupGroupRatio,
+        },
+        {
+          GroupRatio: normalizeJsonString(values.GroupRatio),
+          UserUsableGroups: normalizeJsonString(values.UserUsableGroups),
+          TopupGroupRatio: normalizeJsonString(values.TopupGroupRatio),
+        }
+      )
+      if (analysis.ambiguous) {
+        toast.error(
+          t(
+            'Save one group rename at a time. Deleting and adding groups in the same save cannot be matched.'
+          )
+        )
+        return
+      }
+      if (analysis.rename) {
+        setPendingGroupRename({ values, rename: analysis.rename })
+        return
+      }
+      await applyGroupSave(values, [])
+    },
+    [applyGroupSave, t]
   )
 
   const handleResetRatios = useCallback(() => {
@@ -586,6 +656,29 @@ export function RatioSettingsCard({
           </SettingsSection>
         </Tabs>
       )}
+
+      <ConfirmDialog
+        open={pendingGroupRename !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingGroupRename(null)
+        }}
+        title={t('Rename group and migrate data')}
+        desc={t(
+          'Group "{{from}}" will be renamed to "{{to}}". Users, keys, channels, and subscriptions bound to the old name move to the new one.',
+          {
+            from: pendingGroupRename?.rename.from ?? '',
+            to: pendingGroupRename?.rename.to ?? '',
+          }
+        )}
+        isLoading={updateOption.isPending}
+        confirmText={t('Rename and save')}
+        handleConfirm={() => {
+          if (!pendingGroupRename) return
+          const pending = pendingGroupRename
+          setPendingGroupRename(null)
+          void applyGroupSave(pending.values, [pending.rename])
+        }}
+      />
 
       <ConfirmDialog
         open={confirmOpen}

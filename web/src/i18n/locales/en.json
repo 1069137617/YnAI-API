@@ -8089,6 +8089,11 @@
     "No body sample captured": "No body sample captured",
     "Response body sample": "Response body sample",
     "Latest response text captured when the anomaly was detected": "Latest response text captured when the anomaly was detected",
-    "Captured at": "Captured at"
+    "Captured at": "Captured at",
+    "Failed to rename the group": "Failed to rename the group",
+    "Save one group rename at a time. Deleting and adding groups in the same save cannot be matched.": "Save one group rename at a time. Deleting and adding groups in the same save cannot be matched.",
+    "Rename group and migrate data": "Rename group and migrate data",
+    "Group \"{{from}}\" will be renamed to \"{{to}}\". Users, keys, channels, and subscriptions bound to the old name move to the new one.": "Group \"{{from}}\" will be renamed to \"{{to}}\". Users, keys, channels, and subscriptions bound to the old name move to the new one.",
+    "Rename and save": "Rename and save"
   }
 }

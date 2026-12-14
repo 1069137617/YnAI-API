@@ -2,6 +2,7 @@ package common
 
 import (
 	"encoding/json"
+	"maps"
 	"sync"
 )
 
@@ -38,4 +39,14 @@ func GetTopupGroupRatio(name string) float64 {
 		return 1
 	}
 	return ratio
+}
+
+// GetTopupGroupRatioCopy 返回充值倍率配置的副本，供改名等场景读取。
+func GetTopupGroupRatioCopy() map[string]float64 {
+	topupGroupRatioMutex.RLock()
+	defer topupGroupRatioMutex.RUnlock()
+
+	ratios := make(map[string]float64, len(topupGroupRatio))
+	maps.Copy(ratios, topupGroupRatio)
+	return ratios
 }

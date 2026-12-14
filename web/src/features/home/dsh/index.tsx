@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Hero } from './hero'
 import { CtaBand, CapabilityStrip, FeatureGrid, Workflow } from './sections'
+import { ThreadsBackdrop } from './threads'
 
 import './landing.css'
 
@@ -34,6 +35,9 @@ interface DshHomeProps {
 export function DshHome(props: DshHomeProps) {
   return (
     <div className='ynl'>
+      {/* 全局背景：固定铺满视口，各板块浮在它上面（卡片自身的表面色会遮住线条） */}
+      <ThreadsBackdrop className='ynl-threads' />
+
       <Hero isAuthenticated={props.isAuthenticated} />
       <CapabilityStrip />
       <FeatureGrid />

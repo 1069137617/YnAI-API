@@ -8089,6 +8089,11 @@
     "No body sample captured": "Образец тела не сохранён",
     "Response body sample": "Образец тела ответа",
     "Latest response text captured when the anomaly was detected": "Последний текст ответа, сохранённый при обнаружении аномалии",
-    "Captured at": "Время сохранения"
+    "Captured at": "Время сохранения",
+    "Failed to rename the group": "Не удалось переименовать группу",
+    "Save one group rename at a time. Deleting and adding groups in the same save cannot be matched.": "Сохраняйте одно переименование группы за раз. Удаление и добавление групп в одном сохранении нельзя сопоставить.",
+    "Rename group and migrate data": "Переименовать группу и перенести данные",
+    "Group \"{{from}}\" will be renamed to \"{{to}}\". Users, keys, channels, and subscriptions bound to the old name move to the new one.": "Группа «{{from}}» будет переименована в «{{to}}». Пользователи, ключи, каналы и подписки, привязанные к старому имени, будут перенесены.",
+    "Rename and save": "Переименовать и сохранить"
   }
 }

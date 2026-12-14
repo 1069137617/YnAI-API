@@ -61,14 +61,22 @@ describe('log cache hit rate', () => {
     )
     expect(stat?.hitTokens).toBe(100)
     expect(stat?.inputTokens).toBe(100)
-    expect(formatCacheHitRate(stat?.hitRate ?? 0)).toBe('100.0%')
+    // 全命中也只展示 99.9%，不出现 100%。
+    expect(formatCacheHitRate(stat?.hitRate ?? 0)).toBe('99.9%')
   })
 
   test('formats rates with one decimal', () => {
     expect(formatCacheHitRate(98.2514)).toBe('98.3%')
     expect(formatCacheHitRate(72.7272)).toBe('72.7%')
-    expect(formatCacheHitRate(100)).toBe('100.0%')
     expect(formatCacheHitRate(Number.NaN)).toBe('-')
+  })
+
+  test('never shows 100% even when the raw rate rounds up to it', () => {
+    expect(formatCacheHitRate(100)).toBe('99.9%')
+    expect(formatCacheHitRate(99.99)).toBe('99.9%')
+    expect(formatCacheHitRate(99.96)).toBe('99.9%')
+    expect(formatCacheHitRate(99.9)).toBe('99.9%')
+    expect(formatCacheHitRate(99.8)).toBe('99.8%')
   })
 
   test('maps rates to the color thresholds at 90% and 50%', () => {

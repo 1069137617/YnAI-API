@@ -8089,6 +8089,11 @@
     "No body sample captured": "Aucun échantillon de corps capturé",
     "Response body sample": "Échantillon du corps de réponse",
     "Latest response text captured when the anomaly was detected": "Dernier texte de réponse capturé lors de la détection de l'anomalie",
-    "Captured at": "Capturé le"
+    "Captured at": "Capturé le",
+    "Failed to rename the group": "Échec du renommage du groupe",
+    "Save one group rename at a time. Deleting and adding groups in the same save cannot be matched.": "Enregistrez un renommage de groupe à la fois. Supprimer et ajouter des groupes dans le même enregistrement ne permet pas de les associer.",
+    "Rename group and migrate data": "Renommer le groupe et migrer les données",
+    "Group \"{{from}}\" will be renamed to \"{{to}}\". Users, keys, channels, and subscriptions bound to the old name move to the new one.": "Le groupe « {{from}} » sera renommé en « {{to}} ». Les utilisateurs, clés, canaux et abonnements liés à l'ancien nom seront migrés.",
+    "Rename and save": "Renommer et enregistrer"
   }
 }

@@ -21,6 +21,8 @@ import { api } from '@/lib/api'
 import type {
   ConfirmPaymentComplianceResponse,
   FetchUpstreamRatiosRequest,
+  GroupRenameRequest,
+  GroupRenameResponse,
   LogCleanupTask,
   SystemOptionsResponse,
   SystemTaskListResponse,
@@ -108,6 +110,12 @@ export async function resetModelRatios() {
   const res = await api.post<UpdateOptionResponse>(
     '/api/option/rest_model_ratio'
   )
+  return res.data
+}
+
+/** 分组改名：服务端会把用户、令牌、渠道与订阅上的旧分组名一起迁移。 */
+export async function renameGroup(request: GroupRenameRequest) {
+  const res = await api.post<GroupRenameResponse>('/api/group/rename', request)
   return res.data
 }
 

@@ -71,7 +71,7 @@ func seoMetaForPath(urlPath, name string) seoPageMeta {
 	switch urlPath {
 	case "/":
 		return seoPageMeta{
-			Title:       joinTitle(name, "AI 大模型统一 API 中转站"),
+			Title:       joinTitle(name, "AI 大模型统一 API 网关"),
 			Description: sitePrefix(name) + "提供 OpenAI、Claude、Gemini、DeepSeek 等主流大模型的统一 API 接入：兼容 OpenAI 与 Anthropic 协议，一个密钥即可调用全部模型，按量计费，价格与用量实时可见。",
 			Keywords:    "AI API 中转,大模型 API,DeepSeek API,Claude API,OpenAI 兼容,Anthropic 兼容,API 网关,模型价格,按量计费",
 			Kind:        "home",

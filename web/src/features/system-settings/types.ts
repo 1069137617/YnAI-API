@@ -39,6 +39,27 @@ export type UpdateOptionResponse = {
   message: string
 }
 
+/** 分组改名请求：把所有引用 from 的配置与数据迁移到 to。 */
+export type GroupRenameRequest = {
+  from: string
+  to: string
+}
+
+/** 分组改名结果：各张表迁移的行数。 */
+export type GroupRenameResponse = {
+  success: boolean
+  message: string
+  data?: {
+    old_name: string
+    new_name: string
+    users: number
+    tokens: number
+    channels: number
+    plans: number
+    subscriptions: number
+  }
+}
+
 export interface PasskeyDomainChange {
   rp_id: string
   legacy_rp_ids: string

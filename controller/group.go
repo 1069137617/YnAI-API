@@ -3,6 +3,7 @@ package controller
 import (
 	"net/http"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
@@ -51,4 +52,30 @@ func GetUserGroups(c *gin.Context) {
 		"message": "",
 		"data":    usableGroups,
 	})
+}
+
+type groupRenameRequest struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// RenameGroup 把分组改名，并把所有引用旧分组名的配置与数据一起迁移到新名字，
+// 已绑定旧分组的令牌、用户与渠道随即可用，不需要再手工改一遍。
+func RenameGroup(c *gin.Context) {
+	var request groupRenameRequest
+	if err := common.DecodeJson(c.Request.Body, &request); err != nil {
+		common.ApiErrorMsg(c, "Invalid parameters")
+		return
+	}
+
+	result, err := service.RenameGroup(request.From, request.To)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	recordManageAudit(c, "group.rename", map[string]any{
+		"from": result.OldName,
+		"to":   result.NewName,
+	})
+	common.ApiSuccess(c, result)
 }

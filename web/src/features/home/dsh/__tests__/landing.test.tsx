@@ -64,18 +64,19 @@ async function renderLanding(isAuthenticated: boolean) {
   return { view, hero }
 }
 
-it('renders the request path in its original lowercase form', async () => {
-  await renderLanding(false)
+it('首屏不再渲染请求演示卡，线条背景挂在页面根上而不是首屏内', async () => {
+  const { hero } = await renderLanding(false)
+  const heroRegion = hero.closest('section') as HTMLElement
 
-  expect(screen.getByText('/v1/chat/completions')).toBeVisible()
-  expect(screen.queryByText('/V1/CHAT/COMPLETIONS')).toBeNull()
-})
-
-it('shows the first-token latency of 1.62s in the response preview', async () => {
-  await renderLanding(false)
-
-  expect(screen.getByText(/First token/)).toHaveTextContent('1.62s')
-  expect(screen.getByText(/1\.62 秒/)).toBeVisible()
+  expect(heroRegion).not.toBeNull()
+  // 右侧的「模拟请求 / 对话演示」已移除
+  expect(screen.queryByText('/v1/chat/completions')).toBeNull()
+  expect(screen.queryByText(/First token/)).toBeNull()
+  // 背景层是页面级的装饰层：在 .ynl 根下、不在首屏 section 内，且对读屏隐藏
+  const backdrop = document.querySelector('.ynl > .ynl-threads')
+  expect(backdrop).not.toBeNull()
+  expect(backdrop).toHaveAttribute('aria-hidden', 'true')
+  expect(heroRegion.querySelector('.ynl-threads')).toBeNull()
 })
 
 it('points anonymous visitors at sign-up and the pricing page', async () => {

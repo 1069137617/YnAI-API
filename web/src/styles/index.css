@@ -29,6 +29,8 @@ For commercial licensing, please contact support@quantumnous.com
 
 @import './theme.css';
 @import './theme-presets.css';
+/* DSH 设计令牌：公共页与首页（.ynl）、控制台内层统一用其中的 bg-base 作底色 */
+@import './dsw-tokens.css';
 
 @layer base {
   :root {

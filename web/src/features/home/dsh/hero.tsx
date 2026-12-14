@@ -27,10 +27,11 @@ interface HeroProps {
 }
 
 /**
- * 首页首屏：左文案 + 右请求演示。
+ * 首页首屏：单列文案 + 流线背景。
  *
  * 视觉遵循 DSH：墨色主按钮、0.5px 发丝线、11px 等宽代码、
  * 半透明高层表面靠 elevation 而非重投影。
+ * 线条背景是挂在 .ynl 根上的全局装饰层（见 ./threads.tsx），不随首屏裁切。
  */
 export function Hero(props: HeroProps) {
   const { t } = useTranslation()
@@ -38,18 +39,11 @@ export function Hero(props: HeroProps) {
   const docsUrl =
     (status?.docs_link as string | undefined) || 'https://docs.newapi.pro'
 
-  const metrics = [
-    { label: t('First token'), value: '1.62s' },
-    { label: '', value: '187 t/s' },
-    { label: '', value: '31 tokens' },
-    { label: '', value: '¥0.00087' },
-  ]
-
   return (
     <section className='ynl-hero'>
       <div className='ynl__shell'>
         <div className='ynl-hero__grid'>
-          <div>
+          <div className='ynl-hero__copy'>
             <span className='ynl-eyebrow'>
               {t('AI Application Infrastructure Foundation')}
             </span>
@@ -102,59 +96,6 @@ export function Hero(props: HeroProps) {
               <span className='ynl-hero__meta-item'>SSE 流式</span>
               <span className='ynl-hero__meta-dot' />
               <span className='ynl-hero__meta-item'>同渠道重试 + 会话亲和</span>
-            </div>
-          </div>
-
-          <div className='ynl-demo'>
-            <div className='ynl-demo__head'>
-              <span className='ynl-demo__title'>{t('Simulated request')}</span>
-              <span className='ynl-demo__status'>
-                <span className='ynl-demo__status-dot' />
-                {t('Live routing')}
-              </span>
-            </div>
-
-            <div className='ynl-demo__block'>
-              <div className='ynl-demo__row'>
-                <span className='ynl-demo__verb'>POST</span>
-                <span>/v1/chat/completions</span>
-              </div>
-              <pre className='ynl-demo__code'>
-                {`{
-  `}
-                <span className='ynl-demo__key'>"model"</span>
-                {`: "deepseek-v4.1-flash",
-  `}
-                <span className='ynl-demo__key'>"stream"</span>
-                {`: true,
-  `}
-                <span className='ynl-demo__key'>"messages"</span>
-                {`: [
-    { "role": "user", "content": "`}
-                {t('Introduce this gateway')}
-                {`" }
-  ]
-}`}
-              </pre>
-            </div>
-
-            <div className='ynl-demo__block'>
-              <div className='ynl-demo__row'>
-                <span className='ynl-demo__verb'>200</span>
-                <span>{t('Response')}</span>
-              </div>
-              <p className='ynl-demo__answer'>
-                你好！这次请求经由 YnAI 网关路由到 DeepSeek V4.1 Flash， 首字
-                1.62 秒，生成速度 187 t/s。
-              </p>
-              <div className='ynl-demo__metrics'>
-                {metrics.map((item) => (
-                  <span key={item.value}>
-                    {item.label ? `${item.label} ` : ''}
-                    {item.value}
-                  </span>
-                ))}
-              </div>
             </div>
           </div>
         </div>

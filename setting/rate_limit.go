@@ -2,6 +2,7 @@ package setting
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"sync"
 
@@ -42,6 +43,16 @@ func UpdateModelRequestRateLimitGroupByJSONString(jsonStr string) error {
 
 	ModelRequestRateLimitGroup = make(map[string][2]int)
 	return common.Unmarshal([]byte(jsonStr), &ModelRequestRateLimitGroup)
+}
+
+// GetModelRequestRateLimitGroupCopy 返回按分组限速配置的副本，供改名等场景读取。
+func GetModelRequestRateLimitGroupCopy() map[string][2]int {
+	ModelRequestRateLimitMutex.RLock()
+	defer ModelRequestRateLimitMutex.RUnlock()
+
+	limits := make(map[string][2]int, len(ModelRequestRateLimitGroup))
+	maps.Copy(limits, ModelRequestRateLimitGroup)
+	return limits
 }
 
 func GetGroupRateLimit(group string) (totalCount, successCount int, found bool) {

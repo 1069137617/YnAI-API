@@ -8089,6 +8089,11 @@
     "No body sample captured": "未采集到正文",
     "Response body sample": "响应正文样本",
     "Latest response text captured when the anomaly was detected": "异常判定时采集到的最近一次响应正文",
-    "Captured at": "采集时间"
+    "Captured at": "采集时间",
+    "Failed to rename the group": "分组改名失败",
+    "Save one group rename at a time. Deleting and adding groups in the same save cannot be matched.": "一次只能保存一个分组改名；同一次保存里删除并新增分组无法判断对应关系。",
+    "Rename group and migrate data": "分组改名并迁移数据",
+    "Group \"{{from}}\" will be renamed to \"{{to}}\". Users, keys, channels, and subscriptions bound to the old name move to the new one.": "分组“{{from}}”将改名为“{{to}}”，原先绑定旧名字的用户、密钥、渠道与订阅会一并迁移过去。",
+    "Rename and save": "改名并保存"
   }
 }

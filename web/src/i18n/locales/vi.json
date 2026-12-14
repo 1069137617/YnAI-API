@@ -8089,6 +8089,11 @@
     "No body sample captured": "Chưa thu được mẫu nội dung",
     "Response body sample": "Mẫu nội dung phản hồi",
     "Latest response text captured when the anomaly was detected": "Nội dung phản hồi gần nhất thu được khi phát hiện bất thường",
-    "Captured at": "Thời điểm thu"
+    "Captured at": "Thời điểm thu",
+    "Failed to rename the group": "Đổi tên nhóm thất bại",
+    "Save one group rename at a time. Deleting and adding groups in the same save cannot be matched.": "Chỉ lưu một lần đổi tên nhóm mỗi lần. Xóa và thêm nhóm trong cùng một lần lưu không thể xác định cặp tương ứng.",
+    "Rename group and migrate data": "Đổi tên nhóm và chuyển dữ liệu",
+    "Group \"{{from}}\" will be renamed to \"{{to}}\". Users, keys, channels, and subscriptions bound to the old name move to the new one.": "Nhóm \"{{from}}\" sẽ được đổi tên thành \"{{to}}\". Người dùng, khóa, kênh và gói đăng ký gắn với tên cũ sẽ được chuyển theo.",
+    "Rename and save": "Đổi tên và lưu"
   }
 }
