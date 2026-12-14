@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/golang-jwt/jwt/v5"
@@ -414,6 +415,66 @@ func TestTokenAuthRejectsKeysOfDeletedUser(t *testing.T) {
 			}
 		})
 	}
+}
+
+// 「auto」是聚合密钥的伪分组：候选分组在选路时由
+// service.FilterUserTokenAutoGroups 按用户权限过滤，不依赖
+// UserUsableGroups 里是否存在 auto 键。
+func TestTokenAuthAllowsAutoGroupTokenWithoutUsableGroupsEntry(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	gin.SetMode(gin.TestMode)
+
+	previousUsableGroups := setting.UserUsableGroups2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(previousUsableGroups))
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP"}`))
+
+	setupDashboardAuthMiddlewareTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+	t.Setenv("LOG_SQL_DSN", "")
+	require.NoError(t, model.InitLogDB())
+	user := createMiddlewarePATUser(t, "aggregate-key-owner", "aggregate-key-owner-pat")
+
+	router := gin.New()
+	router.GET("/v1/chat/completions", TokenAuth(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	request := func(key string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/v1/chat/completions", nil)
+		req.Header.Set("Authorization", "Bearer sk-"+key)
+		req.Header.Set("Accept-Language", "zh-CN")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		return response
+	}
+	createToken := func(name, key, group, autoGroups string) {
+		t.Helper()
+		require.NoError(t, model.DB.Create(&model.Token{
+			UserId: user.Id, Key: key, Name: name, Status: common.TokenStatusEnabled,
+			ExpiredTime: -1, UnlimitedQuota: true, Group: group, AutoGroups: autoGroups,
+		}).Error)
+	}
+
+	// 聚合密钥：UserUsableGroups 里没有 auto 也要放行。
+	aggregateKey := "aggregatekey0123456789abcdefghijklmnopqrstuvw"
+	createToken("aggregate", aggregateKey, "auto", `["vip","default"]`)
+	assert.Equal(t, http.StatusOK, request(aggregateKey).Code)
+
+	// 旧式 auto 密钥（没有显式 auto_groups）同样放行。
+	legacyAutoKey := "legacyautokey0123456789abcdefghijklmnopqrstuvw"
+	createToken("legacy auto", legacyAutoKey, "auto", "")
+	assert.Equal(t, http.StatusOK, request(legacyAutoKey).Code)
+
+	// 真实可用分组仍按 UserUsableGroups 放行。
+	usableKey := "usablegroupkey0123456789abcdefghijklmnopqrstuvw"
+	createToken("usable", usableKey, "vip", "")
+	assert.Equal(t, http.StatusOK, request(usableKey).Code)
+
+	// 不在可用分组里的真实分组仍然拒绝。
+	unknownKey := "unknowngroupkey0123456789abcdefghijklmnopqrst"
+	createToken("unknown", unknownKey, "ghost-group", "")
+	response := request(unknownKey)
+	assert.Equal(t, http.StatusForbidden, response.Code)
+	assert.Contains(t, response.Body.String(), "ghost-group")
 }
 
 func createMiddlewareScopedToken(t *testing.T, userID int, expiresAt int64, scopes ...string) (string, *model.UserAccessToken) {
