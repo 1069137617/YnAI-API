@@ -303,6 +303,8 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 	}
 
 	for _, choice := range simpleResponse.Choices {
+		// 思考正文顺手攒进样本：上游没回传思考 Token 数时用它做本地兜底估算。
+		info.ReasoningText.Observe(choice.Message.GetReasoningContent())
 		for _, tc := range choice.Message.ParseToolCalls() {
 			info.CountBillableToolCall(dto.BuildInCallFunctionCall, tc.Function.Name)
 		}

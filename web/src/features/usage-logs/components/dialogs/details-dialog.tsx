@@ -82,6 +82,7 @@ import {
   decodeBillingExprB64,
   formatCacheHitRate,
   getLogCacheHitStat,
+  getLogReasoningTokenStat,
   getTieredBillingSummary,
   hasAnyCacheTokens,
   isViolationFeeLog,
@@ -435,6 +436,19 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
     label: t('Output Tokens'),
     value: completionTokens.toLocaleString(),
   })
+
+  // 思考 Token 是输出 Token 的子集：上游报了显示原值，网关本地估的加 ≈ 前缀
+  // 并标明「本地估算」，两者互斥。
+  const reasoningStat = getLogReasoningTokenStat(other)
+  if (reasoningStat) {
+    const prefix = reasoningStat.estimated ? '≈ ' : ''
+    rows.push({
+      label: reasoningStat.estimated
+        ? t('Thinking Tokens (estimated)')
+        : t('Thinking Tokens'),
+      value: `${prefix}${reasoningStat.tokens.toLocaleString()}`,
+    })
+  }
 
   if (cacheRead > 0) {
     rows.push({

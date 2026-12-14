@@ -270,6 +270,10 @@ type RelayInfo struct {
 	// ResponseGuard 是「响应体检」的判定状态，按响应重置，用于识别上游把
 	// 思考写进正文的情况；渠道没有开启矫正时它保持零值，不产生任何副作用。
 	ResponseGuard ResponseGuardState
+	// ReasoningText 累积本轮响应里能看见的思考正文，只用于在日志详情里给
+	// 「上游没回传思考 Token 数」的情况做本地兜底估算，既不改写响应也不参与
+	// 计费，见 ReasoningTextSample。
+	ReasoningText ReasoningTextSample
 	TokenCountMeta
 	*ClaudeConvertInfo
 	*RerankerInfo
@@ -316,6 +320,9 @@ func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
 	info.SendResponseCount = 0
 	info.ClaudeToChatStreamState = nil
 	info.ChatToGeminiStreamState = nil
+	// 思考正文样本按尝试重置：重试换到别的上游后，上一轮看到的思考正文不能
+	// 算进这一条日志。
+	info.ReasoningText.Reset()
 	info.RequestPluginHeaders = nil
 	info.RequestPluginRecord = info.RequestPluginRecord[:min(info.requestPluginIngressRecord, len(info.RequestPluginRecord))]
 	channelType := common.GetContextKeyInt(c, constant.ContextKeyChannelType)

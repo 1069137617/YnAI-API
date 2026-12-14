@@ -412,12 +412,34 @@ export function getLogCacheHitStat(
   }
 }
 
+export type LogReasoningTokenStat = {
+  tokens: number
+  /** true 表示这个数是网关本地估算的，展示时必须标明，不能当成上游口径。 */
+  estimated: boolean
+}
+
+/**
+ * 单条日志的思考 Token：上游回传的 other.reasoning_tokens 是原值，优先用；
+ * 上游没回传时后端会按可见思考正文估一个 other.reasoning_tokens_local。
+ * 两者都没有说明这条请求没有思考、或者上游既没给计数也没给思考正文，
+ * 返回 null，免得给每条日志都挂一个 0。
+ */
+export function getLogReasoningTokenStat(
+  other?: LogOtherData | null
+): LogReasoningTokenStat | null {
+  if (!other) return null
+  const reported = other.reasoning_tokens ?? 0
+  if (reported > 0) return { tokens: reported, estimated: false }
+  const estimated = other.reasoning_tokens_local ?? 0
+  if (estimated > 0) return { tokens: estimated, estimated: true }
+  return null
+}
+
 /**
  * 命中率展示上限：即使全部输入都命中缓存也只显示 99.9%。
  * 按用户要求，不使用 100%，避免把「这一条刚好全命中」读成「缓存永远不会漏」。
  */
 export const MAX_CACHE_HIT_RATE_DISPLAY = 99.9
-
 /**
  * 命中率展示格式：固定一位小数，保证同一列里的百分比位数一致。
  * 先压上限再取整，避免 99.96% 这类值四舍五入后冒出 100.0%。

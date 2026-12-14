@@ -70,6 +70,12 @@ func (a *ResponsesUsageAccumulator) Observe(event *dto.ResponsesStreamResponse, 
 		// Every delta kind here is generated output that upstream bills as
 		// output tokens, so all of them feed the missing-usage estimate.
 		a.outputText.WriteString(event.Delta)
+		// 思考相关的 delta 同时留一份样本，上游没回传思考 Token 数时按它估算。
+		if event.Type == "response.reasoning_summary_text.delta" || event.Type == "response.reasoning_text.delta" {
+			if a.info != nil {
+				a.info.ReasoningText.Observe(event.Delta)
+			}
+		}
 	case dto.ResponsesOutputTypeItemDone:
 		if event.Item == nil {
 			return

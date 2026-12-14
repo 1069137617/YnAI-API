@@ -316,6 +316,11 @@ export interface LogOtherData {
   matched_tier?: string
   request_rules?: RequestRuleTrace[]
   usage_facts?: Record<string, string | number>
+  // 思考（推理）Token：上游回传时写 reasoning_tokens，是输出 Token 的子集；
+  // 上游没回传、但网关能看到思考正文时，写本地分词器估的 reasoning_tokens_local。
+  // 两者互斥，最多出现一个。
+  reasoning_tokens?: number
+  reasoning_tokens_local?: number
   reasoning_effort?: string
   image?: boolean
   image_ratio?: number
