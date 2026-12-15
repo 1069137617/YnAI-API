@@ -30,18 +30,35 @@ import (
 const (
 	// ChannelAnomalyThinkingLeak 表示上游把思考写进了正文。
 	ChannelAnomalyThinkingLeak = "thinking_leak"
+
+	// ChannelAnomalySampleBytes 逐条样本正文保留的最大字节数。MySQL 的 TEXT 列
+	// 上限 65535 字节，这里留出余量；流式累积缓冲也用同一个上限。
+	ChannelAnomalySampleBytes = 60000
+
+	// channelAnomalyLatestSampleLimit 聚合表「最近一次」样本列的上限：只够看出
+	// 上游吐了什么，供请求策略页弹窗展示。每一次的完整样本走 ChannelAnomalySample。
+	channelAnomalyLatestSampleLimit = 2000
 )
 
-// channelAnomalySampleLimit 单条样本正文保留的最大字节数：够看出上游吐了什么，
-// 又不至于把几 MB 的响应整段写进统计表。
-const channelAnomalySampleLimit = 2000
+type channelAnomalyEventType int
+
+const (
+	// channelAnomalyEventIncrease 判定命中：聚合计数 +1，并把当前样本写成最近样本。
+	channelAnomalyEventIncrease channelAnomalyEventType = iota
+	// channelAnomalyEventUpdateLatest 只覆盖聚合表的最近样本，不累加计数。
+	channelAnomalyEventUpdateLatest
+	// channelAnomalyEventFinish 收尾补全：更新聚合表最近样本，并追加一条逐条样本。
+	channelAnomalyEventFinish
+)
 
 type channelAnomalyEvent struct {
+	eventType channelAnomalyEventType
 	channelId int
 	kind      string
 	sample    string
-	// sampleOnly 表示只覆盖样本不累加计数：流式响应收尾补样本时用。
-	sampleOnly bool
+	requestId string
+	userId    int
+	modelName string
 }
 
 var (
@@ -49,61 +66,119 @@ var (
 	channelAnomalyQueue chan channelAnomalyEvent
 )
 
-// startChannelAnomalyWorker 起唯一的消费协程。队列是单协程顺序消费的，
-// 所以「先记计数、后覆盖样本」两个事件入队顺序即落库顺序。
+// handleChannelAnomalyEvent 落库一条异常事件。队列是单协程顺序消费的，所以
+// 「先记计数、后覆盖样本」两个事件入队顺序即落库顺序。
+func handleChannelAnomalyEvent(event channelAnomalyEvent) error {
+	now := common.GetTimestamp()
+	switch event.eventType {
+	case channelAnomalyEventUpdateLatest:
+		return model.UpdateChannelAnomalySample(event.channelId, event.kind, truncateChannelAnomalySample(event.sample), now)
+	case channelAnomalyEventFinish:
+		if err := model.UpdateChannelAnomalySample(event.channelId, event.kind, truncateChannelAnomalySample(event.sample), now); err != nil {
+			return err
+		}
+		return model.InsertChannelAnomalySample(&model.ChannelAnomalySample{
+			ChannelId:  event.channelId,
+			Kind:       event.kind,
+			RequestId:  event.requestId,
+			UserId:     event.userId,
+			ModelName:  event.modelName,
+			SampleBody: truncateChannelAnomalyFullSample(event.sample),
+			CreatedAt:  now,
+		})
+	default:
+		return model.IncreaseChannelAnomaly(event.channelId, event.kind, truncateChannelAnomalySample(event.sample), now)
+	}
+}
+
+// startChannelAnomalyWorker 起唯一的消费协程。
 func startChannelAnomalyWorker() {
 	channelAnomalyQueue = make(chan channelAnomalyEvent, 1024)
 	go func() {
 		for event := range channelAnomalyQueue {
-			var err error
-			if event.sampleOnly {
-				err = model.UpdateChannelAnomalySample(event.channelId, event.kind, event.sample, common.GetTimestamp())
-			} else {
-				err = model.IncreaseChannelAnomaly(event.channelId, event.kind, event.sample, common.GetTimestamp())
-			}
-			if err != nil {
+			if err := handleChannelAnomalyEvent(event); err != nil {
 				common.SysLog(common.LogText("record channel anomaly failed: %s", err.Error()))
 			}
 		}
 	}()
 }
 
-// RecordChannelAnomaly 异步累计一次渠道响应异常，并保留这次响应的正文片段
-// （sample 为空表示这次没采到正文）。统计失败、队列积压都不影响中继路径：
-// 队列满时直接丢弃，宁可少记一次也不拖慢响应。
+// RecordChannelAnomaly 异步累计一次渠道响应异常，并保留当前样本到聚合表的
+// 最近样本列（sample 为空表示这次没采到正文）。统计失败、队列积压都不影响
+// 中继路径：队列满时直接丢弃，宁可少记一次也不拖慢响应。
 func RecordChannelAnomaly(channelId int, kind string, sample string) {
-	enqueueChannelAnomaly(channelId, kind, sample, false)
+	enqueueChannelAnomaly(channelAnomalyEvent{
+		eventType: channelAnomalyEventIncrease,
+		channelId: channelId,
+		kind:      kind,
+		sample:    sample,
+	})
 }
 
-// UpdateChannelAnomalySample 用更完整的正文样本覆盖当天已记录的行，不累加计数。
-// 与 RecordChannelAnomaly 共用同一个队列，保证插入在前、覆盖在后。
+// UpdateChannelAnomalySample 用更完整的正文样本覆盖当天已记录行的最近样本，
+// 不累加计数。与 RecordChannelAnomaly 共用同一个队列，保证插入在前、覆盖在后。
 func UpdateChannelAnomalySample(channelId int, kind string, sample string) {
-	enqueueChannelAnomaly(channelId, kind, sample, true)
+	enqueueChannelAnomaly(channelAnomalyEvent{
+		eventType: channelAnomalyEventUpdateLatest,
+		channelId: channelId,
+		kind:      kind,
+		sample:    sample,
+	})
 }
 
-func enqueueChannelAnomaly(channelId int, kind string, sample string, sampleOnly bool) {
-	if channelId <= 0 || kind == "" {
+// FinishChannelAnomalySample 在响应收尾时补全样本：把聚合表的最近样本覆盖成
+// 完整正文（≤2000 字节），并在逐条样本表追加一行（≤ChannelAnomalySampleBytes）。
+// 流式在判定时先 RecordChannelAnomaly 记计数，收尾再调用本函数；非流式一次拿全
+// 正文，直接连续调用这两个函数即可。requestId/userId/modelName 用于和 logs 关联。
+func FinishChannelAnomalySample(channelId int, kind string, sample string, requestId string, userId int, modelName string) {
+	enqueueChannelAnomaly(channelAnomalyEvent{
+		eventType: channelAnomalyEventFinish,
+		channelId: channelId,
+		kind:      kind,
+		sample:    sample,
+		requestId: requestId,
+		userId:    userId,
+		modelName: modelName,
+	})
+}
+
+func enqueueChannelAnomaly(event channelAnomalyEvent) {
+	if event.channelId <= 0 || event.kind == "" {
 		return
 	}
 	// 数据库还没就绪（启动早期、单元测试）时直接跳过，避免工作协程空指针。
 	if model.DB == nil {
 		return
 	}
-	sample = truncateChannelAnomalySample(sample)
+	if event.eventType == channelAnomalyEventFinish {
+		event.sample = truncateChannelAnomalyFullSample(event.sample)
+	} else {
+		event.sample = truncateChannelAnomalySample(event.sample)
+	}
 	channelAnomalyOnce.Do(startChannelAnomalyWorker)
 	select {
-	case channelAnomalyQueue <- channelAnomalyEvent{channelId: channelId, kind: kind, sample: sample, sampleOnly: sampleOnly}:
+	case channelAnomalyQueue <- event:
 	default:
 	}
 }
 
-// truncateChannelAnomalySample 按字节上限截断样本正文，并回退到 UTF-8 字符边界，
-// 避免把一个汉字切成半个字节导致入库或显示乱码。
+// truncateChannelAnomalySample 按聚合表最近样本列的上限截断。
 func truncateChannelAnomalySample(sample string) string {
-	if len(sample) <= channelAnomalySampleLimit {
+	return truncateChannelAnomalyText(sample, channelAnomalyLatestSampleLimit)
+}
+
+// truncateChannelAnomalyFullSample 按逐条样本上限截断（与流式累积缓冲共用）。
+func truncateChannelAnomalyFullSample(sample string) string {
+	return truncateChannelAnomalyText(sample, ChannelAnomalySampleBytes)
+}
+
+// truncateChannelAnomalyText 按字节上限截断样本正文，并回退到 UTF-8 字符边界，
+// 避免把一个汉字切成半个字节导致入库或显示乱码。
+func truncateChannelAnomalyText(sample string, limit int) string {
+	if limit <= 0 || len(sample) <= limit {
 		return sample
 	}
-	cut := channelAnomalySampleLimit
+	cut := limit
 	for cut > 0 && !utf8.RuneStart(sample[cut]) {
 		cut--
 	}

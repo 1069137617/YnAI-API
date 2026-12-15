@@ -56,6 +56,25 @@ type ChannelAnomalyStat struct {
 	SampleAt int64 `json:"sample_at"`
 }
 
+// ChannelAnomalySample 保存每一次响应异常判定的正文样本（每次命中一行）。
+// 与 ChannelAnomaly 聚合表分开：聚合表只留最近一次供卡片弹窗使用，本表保留
+// 所有命中，供事后逐条核对上游到底返回了什么。
+type ChannelAnomalySample struct {
+	Id         int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	ChannelId  int    `json:"channel_id" gorm:"index"`
+	Kind       string `json:"kind" gorm:"type:varchar(32)"`
+	RequestId  string `json:"request_id" gorm:"type:varchar(64);index"`
+	UserId     int    `json:"user_id"`
+	ModelName  string `json:"model_name" gorm:"type:varchar(191)"`
+	SampleBody string `json:"sample_body" gorm:"type:text"`
+	CreatedAt  int64  `json:"created_at" gorm:"index"`
+}
+
+// InsertChannelAnomalySample 追加一条样本。每次异常都新增一行，不覆盖旧样本。
+func InsertChannelAnomalySample(sample *ChannelAnomalySample) error {
+	return DB.Create(sample).Error
+}
+
 // channelAnomalyDay 把时间戳换算成统计用的自然日（服务器本地时区）。
 func channelAnomalyDay(ts int64) string {
 	return time.Unix(ts, 0).Format("2006-01-02")

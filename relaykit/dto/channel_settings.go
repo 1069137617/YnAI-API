@@ -59,14 +59,20 @@ type ChannelSettings struct {
 	// ThinkingNormalize 控制「上游把思考写进正文」的矫正：部分中转渠道会把
 	// 思考直接塞进 content（以 <thinking> 开头、reasoning_content 只剩空白），
 	// 客户端会把它当成正式回答。取 "strip" 时剥掉 <thinking>/</thinking> 标签、
-	// 其余正文原样下发；为空或 "off" 时不做任何处理。只改正文文本，不碰
-	// reasoning_content，因此对正常响应零影响。
+	// 其余正文原样下发；取 "to_reasoning" 时把标签内的思考移到
+	// reasoning_content，content 只留标签外的正文；为空或 "off" 时不做任何
+	// 处理。判定命中前不碰 reasoning_content，因此对正常响应零影响。
 	ThinkingNormalize string `json:"thinking_normalize,omitempty"`
 }
 
 // ThinkingLeakStrip 报告该渠道是否要剥掉泄漏进正文的 <thinking> 标签。
 func (s ChannelSettings) ThinkingLeakStrip() bool {
 	return strings.EqualFold(strings.TrimSpace(s.ThinkingNormalize), "strip")
+}
+
+// ThinkingLeakToReasoning 报告该渠道是否要把泄漏进正文的思考移回 reasoning_content。
+func (s ChannelSettings) ThinkingLeakToReasoning() bool {
+	return strings.EqualFold(strings.TrimSpace(s.ThinkingNormalize), "to_reasoning")
 }
 
 // BindsTaskPlugin reports whether the channel is bound to the task plugin,

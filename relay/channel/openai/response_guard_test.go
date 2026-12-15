@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 package openai
 
 import (
-	"github.com/QuantumNous/new-api/common"
 	"strings"
 	"testing"
 
@@ -59,6 +58,20 @@ func guardFeed(info *relaycommon.RelayInfo, chunks ...*dto.ChatCompletionsStream
 		b.WriteString(chunk.Choices[0].Delta.GetContentString())
 	}
 	return b.String()
+}
+
+// guardFeedAll 逐帧喂给 guard，并汇总客户端最终看到的 content 与 reasoning_content。
+func guardFeedAll(info *relaycommon.RelayInfo, chunks ...*dto.ChatCompletionsStreamResponse) (string, string) {
+	var content, reasoning strings.Builder
+	for _, chunk := range chunks {
+		guardStreamResponse(info, chunk)
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		content.WriteString(chunk.Choices[0].Delta.GetContentString())
+		reasoning.WriteString(chunk.Choices[0].Delta.GetReasoningContent())
+	}
+	return content.String(), reasoning.String()
 }
 
 // 渠道没开矫正时，任何响应都必须原样通过。
@@ -126,22 +139,6 @@ func TestGuardStreamResponseStripsEmptyPair(t *testing.T) {
 	assert.Equal(t, 3, info.ResponseGuard.Hits)
 }
 
-// 流末尾停在半截标签上时，收尾必须把 carry 补回最后一帧，不能丢字。
-func TestFlushStreamGuardReleasesCarry(t *testing.T) {
-	info := guardInfo("strip")
-	guardFeed(info, guardChunk("<thinking>"), guardChunk("<thin"))
-	require.Equal(t, "<thin", info.ResponseGuard.Carry)
-
-	const lastFrame = `{"id":"x","choices":[{"index":0,"delta":{"content":""},"finish_reason":"stop"}]}`
-	flushed := flushStreamGuard(info, lastFrame)
-	var resp dto.ChatCompletionsStreamResponse
-	require.NoError(t, common.UnmarshalJsonStr(flushed, &resp))
-	require.Len(t, resp.Choices, 1)
-	assert.Equal(t, "<thin", resp.Choices[0].Delta.GetContentString())
-	assert.Empty(t, info.ResponseGuard.Carry)
-	assert.False(t, info.ResponseGuard.Leaking)
-}
-
 // 非流式响应走同一套判据。
 func TestGuardResponseMessageStripsThinkingTags(t *testing.T) {
 	info := guardInfo("strip")
@@ -168,4 +165,78 @@ func TestGuardStreamResponseAccumulatesSampleAcrossChunks(t *testing.T) {
 	finishStreamGuard(info)
 	assert.True(t, info.ResponseGuard.SampleSent)
 	assert.Equal(t, "<thinking>先确认用户要的是网关侧矫正</thinking>最终答案", info.ResponseGuard.SampleBuf)
+}
+
+// to_reasoning：块内思考移到 reasoning_content，块外正文留在 content。
+func TestGuardStreamResponseToReasoningMovesThinking(t *testing.T) {
+	info := guardInfo("to_reasoning")
+	content, reasoning := guardFeedAll(info,
+		guardChunk("<thinking>"),
+		guardChunk("先想"),
+		guardChunk("</thinking>"),
+		guardChunk("最终答案"),
+	)
+	assert.Equal(t, "最终答案", content)
+	assert.Equal(t, "先想", reasoning)
+	assert.Equal(t, 2, info.ResponseGuard.Hits)
+	assert.True(t, info.ResponseGuard.SawThinkingClose)
+	assert.Empty(t, info.ResponseGuard.Carry)
+}
+
+// to_reasoning：多段思考块、被切在两帧之间的闭标签都要正确归位。
+func TestGuardStreamResponseToReasoningHandlesSplitTagAndMultipleBlocks(t *testing.T) {
+	info := guardInfo("to_reasoning")
+	content, reasoning := guardFeedAll(info,
+		guardChunk("<thinking>"),
+		guardChunk("甲"),
+		guardChunk("</thinking"),
+		guardChunk(">"),
+		guardChunk("\n"),
+		guardChunk("<thinking>"),
+		guardChunk("乙"),
+		guardChunk("</thinking>"),
+		guardChunk("\n最终答案"),
+	)
+	assert.Equal(t, "\n\n最终答案", content)
+	assert.Equal(t, "甲乙", reasoning)
+	assert.Equal(t, 4, info.ResponseGuard.Hits)
+	assert.True(t, info.ResponseGuard.SawThinkingClose)
+}
+
+// to_reasoning：流结束仍没有闭标签时，文字全部留在 reasoning_content，不当回答下发。
+func TestGuardStreamResponseToReasoningUnclosedKeepsTextInReasoning(t *testing.T) {
+	info := guardInfo("to_reasoning")
+	content, reasoning := guardFeedAll(info,
+		guardChunk("<thinking>"),
+		guardChunk("只有思考"),
+	)
+	assert.Empty(t, content)
+	assert.Equal(t, "只有思考", reasoning)
+	assert.False(t, info.ResponseGuard.SawThinkingClose)
+	finishStreamGuard(info)
+	assert.True(t, info.ResponseGuard.SampleSent)
+}
+
+// 非流式 to_reasoning：思考归入 reasoning_content，content 只剩最终答案。
+func TestGuardResponseMessageToReasoning(t *testing.T) {
+	info := guardInfo("to_reasoning")
+	msg := &dto.Message{Role: "assistant", Content: "<thinking>先想</thinking>最终答案"}
+	assert.True(t, guardResponseMessage(info, msg))
+	assert.Equal(t, "最终答案", msg.StringContent())
+	require.NotNil(t, msg.ReasoningContent)
+	assert.Equal(t, "先想", *msg.ReasoningContent)
+	assert.Nil(t, msg.Reasoning)
+	assert.Equal(t, 2, info.ResponseGuard.Hits)
+}
+
+// 非流式 to_reasoning：没有闭标签时同样不把思考当回答。
+func TestGuardResponseMessageToReasoningUnclosed(t *testing.T) {
+	info := guardInfo("to_reasoning")
+	msg := &dto.Message{Role: "assistant", Content: "<thinking>只有思考"}
+	assert.True(t, guardResponseMessage(info, msg))
+	assert.Equal(t, "", msg.StringContent())
+	require.NotNil(t, msg.ReasoningContent)
+	assert.Equal(t, "只有思考", *msg.ReasoningContent)
+	assert.Equal(t, 1, info.ResponseGuard.Hits)
+	assert.False(t, info.ResponseGuard.SawThinkingClose)
 }

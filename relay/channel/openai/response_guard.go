@@ -30,24 +30,28 @@ import (
 const (
 	thinkingOpenTag  = "<thinking>"
 	thinkingCloseTag = "</thinking>"
-	// guardSampleLimit 流式样本在内存里累积的上限（字节）。统计表样本列本身只留
-	// 2000 字节，多留一截是为了让截断落在完整语义之后，够看清上游到底吐了什么。
-	guardSampleLimit = 4096
+	// guardSampleLimit 流式样本在内存里累积的上限（字节），与逐条样本表的上限
+	// 共用同一个值；聚合表的最近样本列仍只留 2000 字节。上限要能覆盖完整正文，
+	// 否则流尾的 </thinking> 和真正回答的开头会被截掉，没法据此判断上游格式。
+	guardSampleLimit = service.ChannelAnomalySampleBytes
 )
 
 // responseGuardEnabled 报告当前渠道是否要矫正「思考被写进正文」的响应。
 func responseGuardEnabled(info *relaycommon.RelayInfo) bool {
-	return info != nil && info.HasChannelMeta() && info.ChannelSetting.ThinkingLeakStrip()
+	return info != nil && info.HasChannelMeta() &&
+		(info.ChannelSetting.ThinkingLeakStrip() || info.ChannelSetting.ThinkingLeakToReasoning())
 }
 
 // guardStreamResponse 对一帧流式响应做思考泄漏矫正。判定只看首个非空正文
 // delta，且必须同时满足「正文以 <thinking> 开头」与「本条响应还没给过非空
-// reasoning」；命中后把该帧及其后所有帧的 <thinking>/</thinking> 标签剥掉，
-// 正文其余内容原样保留。返回是否改动了正文。
+// reasoning」；命中后：strip 模式把该帧及其后所有帧的 <thinking>/</thinking>
+// 标签剥掉、正文其余内容原样保留；to_reasoning 模式把 <thinking> 块内的文字
+// 移入 reasoning_content，content 只留块外文字。返回是否改动了这一帧。
 func guardStreamResponse(info *relaycommon.RelayInfo, resp *dto.ChatCompletionsStreamResponse) bool {
 	if !responseGuardEnabled(info) || resp == nil {
 		return false
 	}
+	toReasoning := info.ChannelSetting.ThinkingLeakToReasoning()
 	changed := false
 	for i := range resp.Choices {
 		delta := &resp.Choices[i].Delta
@@ -77,6 +81,26 @@ func guardStreamResponse(info *relaycommon.RelayInfo, resp *dto.ChatCompletionsS
 		if len(info.ResponseGuard.SampleBuf) < guardSampleLimit {
 			info.ResponseGuard.SampleBuf += content
 		}
+		if toReasoning {
+			// 判定帧在 <thinking> 前可能带空白，这部分不是回答，丢掉。
+			if info.ResponseGuard.Hits == 0 && !info.ResponseGuard.InThinking {
+				content = strings.TrimLeft(content, " \t\r\n")
+			}
+			reasoning, answer, removed, sawClose := splitLeakedThinking(content, &info.ResponseGuard.Carry, &info.ResponseGuard.InThinking)
+			info.ResponseGuard.Hits += removed
+			if sawClose {
+				info.ResponseGuard.SawThinkingClose = true
+			}
+			if reasoning != "" {
+				delta.SetReasoningContent(delta.GetReasoningContent() + reasoning)
+				delta.Reasoning = nil
+			}
+			if answer != delta.GetContentString() {
+				delta.SetContentString(answer)
+				changed = true
+			}
+			continue
+		}
 		stripped, removed := stripThinkingTags(content, &info.ResponseGuard.Carry)
 		info.ResponseGuard.Hits += removed
 		if stripped != content {
@@ -87,12 +111,16 @@ func guardStreamResponse(info *relaycommon.RelayInfo, resp *dto.ChatCompletionsS
 	return changed
 }
 
-// finishStreamGuard 在流结束时把累积到的原文写回统计行的样本列。触发判定的
-// 首帧往往只有「<thinking>」本身，没有诊断价值；计数已在判定时记过，这里只
-// 覆盖样本，不重复计数。必须在 flushStreamGuard 之前调用（后者会清掉 Leaking）。
+// finishStreamGuard 在流结束时补全样本：把累积到的原文覆盖到聚合表的最近
+// 样本列，并在逐条样本表追加一行。触发判定的首帧往往只有「<thinking>」本身，
+// 没有诊断价值；计数已在判定时记过，这里只补样本，不重复计数。调用方必须让
+// 最后一帧先过 guardStreamResponse 再调用本函数，否则样本会缺最后一帧。
 func finishStreamGuard(info *relaycommon.RelayInfo) {
 	if info == nil || !info.HasChannelMeta() {
 		return
+	}
+	if info.ChannelSetting.ThinkingLeakToReasoning() && info.ResponseGuard.Leaking && !info.ResponseGuard.SawThinkingClose {
+		common.SysLog(common.LogText("thinking leak ended without closing tag, channel=%d", info.ChannelMeta.ChannelId))
 	}
 	if !info.ResponseGuard.Leaking || info.ResponseGuard.SampleSent {
 		return
@@ -101,10 +129,17 @@ func finishStreamGuard(info *relaycommon.RelayInfo) {
 	if info.ResponseGuard.SampleBuf == "" {
 		return
 	}
-	service.UpdateChannelAnomalySample(info.ChannelMeta.ChannelId, service.ChannelAnomalyThinkingLeak, info.ResponseGuard.SampleBuf)
+	service.FinishChannelAnomalySample(
+		info.ChannelMeta.ChannelId,
+		service.ChannelAnomalyThinkingLeak,
+		info.ResponseGuard.SampleBuf,
+		info.RequestId,
+		info.UserId,
+		info.UpstreamModelName,
+	)
 }
 
-// guardResponseMessage 对非流式响应做同一套矫正，返回是否改动了正文。
+// guardResponseMessage 对非流式响应做同一套矫正，返回是否改动了响应。
 func guardResponseMessage(info *relaycommon.RelayInfo, msg *dto.Message) bool {
 	if !responseGuardEnabled(info) || msg == nil {
 		return false
@@ -116,42 +151,53 @@ func guardResponseMessage(info *relaycommon.RelayInfo, msg *dto.Message) bool {
 	if !strings.HasPrefix(strings.TrimLeft(content, " \t\r\n"), thinkingOpenTag) {
 		return false
 	}
-	carry := ""
-	stripped, removed := stripThinkingTags(content, &carry)
-	stripped += carry
-	if removed == 0 {
-		return false
+	var removed int
+	if info.ChannelSetting.ThinkingLeakToReasoning() {
+		carry := ""
+		inThinking := false
+		reasoning, answer, tags, sawClose := splitLeakedThinking(strings.TrimLeft(content, " \t\r\n"), &carry, &inThinking)
+		removed = tags
+		if removed == 0 {
+			return false
+		}
+		// 非流式响应已经完整，末尾残留的半截标签前缀按普通文本归位，不能丢字。
+		if carry != "" {
+			if inThinking {
+				reasoning += carry
+			} else {
+				answer += carry
+			}
+		}
+		if reasoning != "" {
+			msg.ReasoningContent = &reasoning
+			msg.Reasoning = nil
+		}
+		msg.SetStringContent(answer)
+		info.ResponseGuard.SawThinkingClose = sawClose
+		if !sawClose {
+			common.SysLog(common.LogText("thinking leak ended without closing tag, channel=%d", info.ChannelMeta.ChannelId))
+		}
+	} else {
+		carry := ""
+		stripped, tags := stripThinkingTags(content, &carry)
+		stripped += carry
+		removed = tags
+		if removed == 0 {
+			return false
+		}
+		msg.SetStringContent(stripped)
 	}
-	msg.SetStringContent(stripped)
 	info.ResponseGuard.Hits += removed
 	service.RecordChannelAnomaly(info.ChannelMeta.ChannelId, service.ChannelAnomalyThinkingLeak, content)
+	service.FinishChannelAnomalySample(
+		info.ChannelMeta.ChannelId,
+		service.ChannelAnomalyThinkingLeak,
+		content,
+		info.RequestId,
+		info.UserId,
+		info.UpstreamModelName,
+	)
 	return true
-}
-
-// flushStreamGuard 把流结束时仍扣在 carry 里的半截标签补回最后一帧。流末尾的
-// 正文如果正好断在标签中间（例如 "<thin"），仅靠 stripThinkingTags 无法判断，
-// 必须在收尾时补发，否则会丢字。最后一帧没有 choices（只有 usage）时放弃这几个
-// 字符，避免额外拼一帧。
-func flushStreamGuard(info *relaycommon.RelayInfo, data string) string {
-	if info == nil || info.ResponseGuard.Carry == "" {
-		return data
-	}
-	carry := info.ResponseGuard.Carry
-	info.ResponseGuard.Carry = ""
-	var resp dto.ChatCompletionsStreamResponse
-	if err := common.UnmarshalJsonStr(data, &resp); err != nil || len(resp.Choices) == 0 {
-		return data
-	}
-	for i := range resp.Choices {
-		resp.Choices[i].Delta.SetContentString(resp.Choices[i].Delta.GetContentString() + carry)
-	}
-	out, err := common.Marshal(resp)
-	if err != nil {
-		return data
-	}
-	// 这一帧已经补过字，后续不要再被当成未处理的正文扣留。
-	info.ResponseGuard.Leaking = false
-	return string(out)
 }
 
 // stripThinkingTags 去掉正文里的 <thinking> 与 </thinking> 标签。标签可能被切在
@@ -193,6 +239,62 @@ func stripThinkingTags(text string, carry *string) (string, int) {
 		i++
 	}
 	return b.String(), removed
+}
+
+// splitLeakedThinking 把泄漏进正文的一帧文本按 <thinking>/</thinking> 标签分成
+// 思考与回答两段。inThinking 是进入本帧前是否已在思考块内；carry 暂存帧尾
+// 被截断的标签前缀，等下一帧拼回来再判断。返回思考文本、回答文本、去掉的
+// 标签个数，以及本帧是否出现了闭合标签。
+func splitLeakedThinking(text string, carry *string, inThinking *bool) (reasoning string, answer string, removed int, sawClose bool) {
+	if carry != nil && *carry != "" {
+		text = *carry + text
+		*carry = ""
+	}
+	var reasoningBuilder strings.Builder
+	var answerBuilder strings.Builder
+	for i := 0; i < len(text); {
+		if text[i] != '<' {
+			next := strings.IndexByte(text[i:], '<')
+			if next < 0 {
+				next = len(text) - i
+			}
+			segment := text[i : i+next]
+			if *inThinking {
+				reasoningBuilder.WriteString(segment)
+			} else {
+				answerBuilder.WriteString(segment)
+			}
+			i += next
+			continue
+		}
+		rest := text[i:]
+		if strings.HasPrefix(rest, thinkingOpenTag) {
+			*inThinking = true
+			removed++
+			i += len(thinkingOpenTag)
+			continue
+		}
+		if strings.HasPrefix(rest, thinkingCloseTag) {
+			*inThinking = false
+			removed++
+			sawClose = true
+			i += len(thinkingCloseTag)
+			continue
+		}
+		if isThinkingTagPrefix(rest) {
+			if carry != nil {
+				*carry = rest
+			}
+			break
+		}
+		if *inThinking {
+			reasoningBuilder.WriteByte('<')
+		} else {
+			answerBuilder.WriteByte('<')
+		}
+		i++
+	}
+	return reasoningBuilder.String(), answerBuilder.String(), removed, sawClose
 }
 
 // isThinkingTagPrefix 报告 s 是否只是某个标签的开头，还没收全。

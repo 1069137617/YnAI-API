@@ -182,14 +182,14 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		}
 	}
 
-	finishStreamGuard(info)
-
 	if info.RelayFormat == types.RelayFormatOpenAI {
 		if shouldSendLastResp {
-			lastStreamData = flushStreamGuard(info, lastStreamData)
 			_ = sendStreamData(c, info, lastStreamData, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent)
 		}
 	}
+	// 最后一帧也要先过 guard（它可能带着 </thinking> 和真正的回答开头），样本
+	// 必须等这一帧处理完再落库；跨帧的半截标签由 guard 自己拼回，不再单独 flush。
+	finishStreamGuard(info)
 
 	if !containStreamUsage {
 		usage = service.ResponseText2Usage(c, responseTextBuilder.String(), info.UpstreamModelName, info.GetEstimatePromptTokens())

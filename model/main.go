@@ -378,6 +378,7 @@ func migrateDB() error {
 		&UserAccessToken{},
 		&WAFHit{},
 		&ChannelAnomaly{},
+		&ChannelAnomalySample{},
 	)
 	if err != nil {
 		return err

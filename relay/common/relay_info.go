@@ -44,6 +44,12 @@ type ResponseGuardState struct {
 	SawReasoning bool
 	// Carry 是跨 delta 被截断、暂时不能下发的标签前缀（例如 "</thinking" 与 ">"）。
 	Carry string
+	// InThinking 是 to_reasoning 模式下流式状态机的当前位置：true 表示当前
+	// 正处在 <thinking> 块内，块内的正文要归入 reasoning_content。
+	InThinking bool
+	// SawThinkingClose 表示泄漏响应里出现过完整的 </thinking> 闭标签。流结束时
+	// 仍为 false 说明上游没有闭合思考块，只会在服务端日志留一条未闭合标记。
+	SawThinkingClose bool
 	// Hits 是本条响应里剥掉的标签个数，用于日志打点。
 	Hits int
 	// SampleBuf 累积本条响应泄漏进正文的原文片段。流式正文分散在很多帧里，
