@@ -137,9 +137,14 @@ For commercial licensing, please contact support@quantumnous.com
   mask-image: radial-gradient(at 50% 36%, #0000 4%, #0007 42%, #000 90%);
 }
 
-/* 无 WebGL / 系统要求减少动态效果时的静态底纹 */
-.ynl-threads[data-renderer='fallback'],
-.ynl-threads[data-renderer='static'] {
+.ynl-threads > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 尚未画出首帧、无 WebGL 或减少动态效果时，显示静态底纹。 */
+.ynl-threads:not([data-renderer='webgl']) {
   opacity: 0.3;
   background-image: repeating-radial-gradient(
     ellipse at 0% 60%,
