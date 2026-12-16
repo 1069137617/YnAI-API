@@ -26,7 +26,7 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 		return nil
 	}
 
-	if !forceFormat && !thinkToContent && !responseGuardEnabled(info) {
+	if !forceFormat && !thinkToContent {
 		return helper.StringData(c, data)
 	}
 
@@ -35,13 +35,7 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 		return err
 	}
 
-	// 响应体检：渠道开启矫正时剥掉泄漏进正文的思考标签，并打点。
-	guardChanged := guardStreamResponse(info, &lastStreamResponse)
-
 	if !thinkToContent {
-		if !forceFormat && !guardChanged {
-			return helper.StringData(c, data)
-		}
 		return helper.ObjectData(c, lastStreamResponse)
 	}
 
@@ -187,10 +181,6 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			_ = sendStreamData(c, info, lastStreamData, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent)
 		}
 	}
-	// 最后一帧也要先过 guard（它可能带着 </thinking> 和真正的回答开头），样本
-	// 必须等这一帧处理完再落库；跨帧的半截标签由 guard 自己拼回，不再单独 flush。
-	finishStreamGuard(info)
-
 	if !containStreamUsage {
 		usage = service.ResponseText2Usage(c, responseTextBuilder.String(), info.UpstreamModelName, info.GetEstimatePromptTokens())
 		usage.CompletionTokens += toolCount * 7
@@ -314,14 +304,6 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 	forceFormat := false
 	if info.ChannelSetting.ForceFormat {
 		forceFormat = true
-	}
-
-	// 响应体检：渠道开启矫正时，把泄漏进正文的思考标签剥掉；改过正文就必须
-	// 重新序列化响应体。
-	for i := range simpleResponse.Choices {
-		if guardResponseMessage(info, &simpleResponse.Choices[i].Message) {
-			forceFormat = true
-		}
 	}
 
 	usageModified := false

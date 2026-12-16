@@ -31,34 +31,6 @@ type ThinkingContentInfo struct {
 	HasSentThinkingContent  bool
 }
 
-// ResponseGuardState 记录一次「响应体检」的判定状态。体检只针对一种异常：
-// 上游把思考写进正文（content 以 <thinking> 开头，reasoning_content 全程空白）。
-// 判定只看首个非空正文 delta，且必须同时满足「正文带标签」与「没给过 reasoning」，
-// 以免误伤正常讨论标签的对话。
-type ResponseGuardState struct {
-	// Decided 表示这条响应是否已完成判定。
-	Decided bool
-	// Leaking 表示本条响应被判定为思考泄漏，后续正文都要处理。
-	Leaking bool
-	// SawReasoning 表示上游在本条响应里给过非空的 reasoning_content。
-	SawReasoning bool
-	// Carry 是跨 delta 被截断、暂时不能下发的标签前缀（例如 "</thinking" 与 ">"）。
-	Carry string
-	// InThinking 是 to_reasoning 模式下流式状态机的当前位置：true 表示当前
-	// 正处在 <thinking> 块内，块内的正文要归入 reasoning_content。
-	InThinking bool
-	// SawThinkingClose 表示泄漏响应里出现过完整的 </thinking> 闭标签。流结束时
-	// 仍为 false 说明上游没有闭合思考块，只会在服务端日志留一条未闭合标记。
-	SawThinkingClose bool
-	// Hits 是本条响应里剥掉的标签个数，用于日志打点。
-	Hits int
-	// SampleBuf 累积本条响应泄漏进正文的原文片段。流式正文分散在很多帧里，
-	// 触发判定的首帧往往只有「<thinking>」本身，必须逐帧累积才有诊断价值。
-	SampleBuf string
-	// SampleSent 表示收尾时已经把累积样本覆盖过统计行，避免重复写库。
-	SampleSent bool
-}
-
 const (
 	LastMessageTypeNone     = convmeta.LastMessageTypeNone
 	LastMessageTypeText     = convmeta.LastMessageTypeText
@@ -273,9 +245,6 @@ type RelayInfo struct {
 	conversionDiagnosticsTruncated bool
 
 	ThinkingContentInfo
-	// ResponseGuard 是「响应体检」的判定状态，按响应重置，用于识别上游把
-	// 思考写进正文的情况；渠道没有开启矫正时它保持零值，不产生任何副作用。
-	ResponseGuard ResponseGuardState
 	// ReasoningText 累积本轮响应里能看见的思考正文，只用于在日志详情里给
 	// 「上游没回传思考 Token 数」的情况做本地兜底估算，既不改写响应也不参与
 	// 计费，见 ReasoningTextSample。

@@ -377,8 +377,6 @@ func migrateDB() error {
 		&AuthzRole{},
 		&UserAccessToken{},
 		&WAFHit{},
-		&ChannelAnomaly{},
-		&ChannelAnomalySample{},
 	)
 	if err != nil {
 		return err
