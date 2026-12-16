@@ -242,6 +242,16 @@ test('shows the computed cache hit rate in the token breakdown', () => {
   queryClient.clear()
 })
 
+test('shows total input tokens for Claude-style usage in the token breakdown', () => {
+  const queryClient = renderDetails(
+    { claude: true, cache_tokens: 85888 },
+    201
+  )
+  expect(rowValue('Input Tokens')).toBe('86,089')
+  expect(rowValue('Cache hit rate')).toBe('99.8% (85,888 / 86,089)')
+  queryClient.clear()
+})
+
 test('shows explicitly free cache writes as zero in the tier table', () => {
   const queryClient = renderDetails(
     {

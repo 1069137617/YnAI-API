@@ -38,6 +38,7 @@ import {
   formatModelName,
   getCacheHitRateVariant,
   getLogCacheHitStat,
+  getLogInputTokens,
   getLogDurationSeconds,
   getLogThroughput,
   logTokenName,
@@ -140,6 +141,7 @@ export function CommonLogMobileCard<TData>(props: {
   const costCell = props.cells.get('quota')
   const contentCell = props.cells.get('content')
   const channelCell = props.cells.get('channel')
+  const promptTokens = getLogInputTokens(log, other)
   const cacheRead = other?.cache_tokens || 0
   const cacheWrite =
     (other?.cache_creation_tokens_5m || 0) +
@@ -151,7 +153,7 @@ export function CommonLogMobileCard<TData>(props: {
   const showTokens =
     displayable &&
     props.cells.has('prompt_tokens') &&
-    (log.prompt_tokens > 0 ||
+    (promptTokens > 0 ||
       log.completion_tokens > 0 ||
       cacheRead > 0 ||
       cacheWrite > 0)
@@ -304,7 +306,7 @@ export function CommonLogMobileCard<TData>(props: {
           <span>
             {t('Input')}{' '}
             <span className='text-foreground tabular-nums'>
-              {log.prompt_tokens.toLocaleString()}
+              {promptTokens.toLocaleString()}
             </span>
           </span>
           <span>

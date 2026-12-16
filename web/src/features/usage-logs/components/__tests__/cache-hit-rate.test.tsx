@@ -101,6 +101,12 @@ test('shows the cache hit rate under the token counts', () => {
   expect(screen.getByText('98.3%')).toBeVisible()
 })
 
+test('shows total input tokens for Claude-style usage', () => {
+  renderTokenCell({ claude: true, cache_tokens: 85888 }, 201)
+  expect(screen.getByText('86,089 / 47')).toBeVisible()
+  expect(screen.getByText('99.8%')).toBeVisible()
+})
+
 test('omits the cache hit rate when the request hit no cache', () => {
   renderTokenCell({})
   expect(screen.queryByText('Cache hit rate')).toBeNull()

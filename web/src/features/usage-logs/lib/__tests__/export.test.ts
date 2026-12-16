@@ -137,6 +137,24 @@ describe('usage log CSV export', () => {
     expect(row[header.indexOf('Cache Write')]).toBe('1500')
   })
 
+  test('Claude row exports the total input tokens including cache reads', async () => {
+    const t = await chineseTranslator()
+    const header = getLogCsvHeader(false, t)
+
+    const row = getLogCsvRow(
+      {
+        ...consumeLog,
+        prompt_tokens: 201,
+        other: JSON.stringify({ claude: true, cache_tokens: 85888 }),
+      },
+      false,
+      t
+    )
+
+    expect(row[header.indexOf('Input Tokens')]).toBe('86089')
+    expect(row[header.indexOf('Cache Read')]).toBe('85888')
+  })
+
   test('top-up log row leaves usage cells empty and shows the translated content', async () => {
     const t = await chineseTranslator()
     const topup: UsageLog = {

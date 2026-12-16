@@ -61,6 +61,7 @@ import {
   formatCacheHitRate,
   getCacheHitRateVariant,
   getLogCacheHitStat,
+  getLogInputTokens,
   getLogDurationSeconds,
   getLogThroughput,
   getTieredBillingSummary,
@@ -739,7 +740,7 @@ export function useCommonLogsColumns(
 
           const other = parseLogOther(log.other)
 
-          const promptTokens = log.prompt_tokens || 0
+          const promptTokens = getLogInputTokens(log, other)
           const completionTokens = log.completion_tokens || 0
           if (promptTokens === 0 && completionTokens === 0) {
             return <span className='text-muted-foreground text-xs'>-</span>

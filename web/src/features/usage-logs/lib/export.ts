@@ -21,6 +21,7 @@ import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
 import type { UsageLog } from '../data/schema'
 import {
   getLogDurationSeconds,
+  getLogInputTokens,
   logTokenName,
   parseLogOther,
   renderLogContent,
@@ -87,7 +88,7 @@ export function getLogCsvRow(
     log.model_name ?? '',
     ...(isAdmin ? [channel] : []),
     usage ? t(log.is_stream ? 'Yes' : 'No') : '',
-    usage ? String(log.prompt_tokens ?? 0) : '',
+    usage ? String(getLogInputTokens(log, other)) : '',
     usage ? String(log.completion_tokens ?? 0) : '',
     usage ? String(other?.cache_tokens ?? 0) : '',
     usage ? String(cacheWrite) : '',

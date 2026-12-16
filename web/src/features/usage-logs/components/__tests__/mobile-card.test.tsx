@@ -271,6 +271,19 @@ it('keeps input, output and cache quantities readable without empty metric cells
   expect(screen.getByText('Cache ↑ 200')).toBeVisible()
 })
 
+it('shows total input tokens for Claude-style usage', () => {
+  renderLogs({
+    logs: [
+      {
+        ...log,
+        prompt_tokens: 201,
+        other: JSON.stringify({ claude: true, cache_tokens: 85888 }),
+      },
+    ],
+  })
+  expect(screen.getByText('Input')).toHaveTextContent('86,089')
+})
+
 it('shows the established empty state when no logs exist', () => {
   renderLogs({ logs: [] })
   expect(screen.getByText('No Logs Found')).toBeVisible()

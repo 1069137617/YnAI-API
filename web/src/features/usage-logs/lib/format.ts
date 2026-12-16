@@ -384,6 +384,23 @@ export interface LogCacheHitStat {
 }
 
 /**
+ * 单条日志用于展示的总输入 Token。
+ * OpenAI 语义下 prompt_tokens 已包含命中缓存的部分；Claude 语义下
+ * prompt_tokens 只含未命中缓存的输入，需要加回缓存读取与写入，
+ * 与后端写入 logs.cache_input_tokens 的口径一致。
+ */
+export function getLogInputTokens(
+  log: Pick<UsageLog, 'prompt_tokens'>,
+  other?: LogOtherData | null
+): number {
+  const promptTokens = log.prompt_tokens ?? 0
+  if (!other?.claude) return promptTokens
+  return (
+    promptTokens + (other.cache_tokens ?? 0) + (other.cache_creation_tokens ?? 0)
+  )
+}
+
+/**
  * 单条日志的缓存命中率：命中 token / 归一化总输入 token。
  * 全部数据都取自日志行本身（other.cache_tokens 与 prompt_tokens），纯前端计算，
  * 不需要后端新字段或接口。口径与写入 logs.cache_input_tokens 的
@@ -398,10 +415,7 @@ export function getLogCacheHitStat(
   const hitTokens = other?.cache_tokens ?? 0
   if (hitTokens <= 0) return null
 
-  let inputTokens = log.prompt_tokens ?? 0
-  if (other?.claude) {
-    inputTokens += hitTokens + (other.cache_creation_tokens ?? 0)
-  }
+  const inputTokens = getLogInputTokens(log, other)
   if (inputTokens <= 0) return null
 
   // 上游偶尔会报出超过总输入的命中数，按输入封顶，与后端统计同口径。

@@ -22,9 +22,31 @@ import {
   formatCacheHitRate,
   getCacheHitRateVariant,
   getLogCacheHitStat,
+  getLogInputTokens,
 } from '../format'
 
 describe('log cache hit rate', () => {
+  test('uses prompt tokens as total input for OpenAI-style usage', () => {
+    expect(
+      getLogInputTokens({ prompt_tokens: 154934 }, { cache_tokens: 152232 })
+    ).toBe(154934)
+  })
+
+  test('adds cache reads and writes back to total input for Claude-style usage', () => {
+    expect(
+      getLogInputTokens(
+        { prompt_tokens: 201 },
+        { claude: true, cache_tokens: 85888 }
+      )
+    ).toBe(86089)
+    expect(
+      getLogInputTokens(
+        { prompt_tokens: 200 },
+        { claude: true, cache_creation_tokens: 100 }
+      )
+    ).toBe(300)
+  })
+
   test('uses prompt tokens as the total input for OpenAI-style usage', () => {
     const stat = getLogCacheHitStat(
       { prompt_tokens: 154934 },
