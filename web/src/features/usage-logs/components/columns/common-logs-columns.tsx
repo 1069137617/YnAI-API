@@ -415,6 +415,7 @@ export function useCommonLogsColumns(
 
             const other = parseLogOther(log.other)
             const affinity = other?.admin_info?.channel_affinity
+            const cacheHit = getLogCacheHitStat(log, other)
             const rawUseChannel = other?.admin_info?.use_channel ?? []
             const useChannel = Array.isArray(rawUseChannel)
               ? rawUseChannel.map(String).filter(Boolean)
@@ -549,6 +550,12 @@ export function useCommonLogsColumns(
                                 affinity.selected_group ||
                                 '-'
                               : '••••'}
+                          </p>
+                          <p>
+                            {t('Cache hit rate')}:{' '}
+                            {cacheHit
+                              ? `${formatCacheHitRate(cacheHit.hitRate)} (${cacheHit.hitTokens.toLocaleString()} / ${cacheHit.inputTokens.toLocaleString()})`
+                              : '-'}
                           </p>
                         </div>
                       )}

@@ -23,6 +23,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { beforeAll, expect, test, vi } from 'vitest'
@@ -32,6 +33,7 @@ import en from '@/i18n/locales/en.json'
 import type { UsageLog } from '../../data/schema'
 import type { LogOtherData } from '../../types'
 import { useCommonLogsColumns } from '../columns/common-logs-columns'
+import { UsageLogsProvider } from '../usage-logs-provider'
 
 vi.mock('@lobehub/icons', () => ({}))
 
@@ -116,4 +118,49 @@ test('colors a mid-range hit rate as a warning', () => {
   renderTokenCell({ cache_tokens: 600 }, 1000)
   // 文案渲染在 StatusBadge 内层的 span 上，配色在外层胶囊。
   expect(screen.getByText('60.0%').parentElement).toHaveClass('text-warning')
+})
+
+function ChannelCell(props: { other: LogOtherData; promptTokens?: number }) {
+  const table = useReactTable({
+    data: [makeLog(props.other, props.promptTokens)],
+    columns: useCommonLogsColumns(true, false),
+    getCoreRowModel: getCoreRowModel(),
+  })
+  const cell = table
+    .getRowModel()
+    .rows[0].getAllCells()
+    .find((item) => item.column.id === 'channel')
+  if (!cell) throw new Error('The log must have a channel column')
+  return <>{flexRender(cell.column.columnDef.cell, cell.getContext())}</>
+}
+
+test('shows the per-request cache hit rate inside the channel affinity card', async () => {
+  const user = userEvent.setup()
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <I18nextProvider i18n={i18n}>
+        <UsageLogsProvider>
+          <ChannelCell
+            other={{
+              claude: true,
+              cache_tokens: 85888,
+              admin_info: {
+                channel_affinity: {
+                  rule_name: 'claude-session-rule',
+                  using_group: 'vip',
+                },
+              },
+            }}
+            promptTokens={201}
+          />
+        </UsageLogsProvider>
+      </I18nextProvider>
+    </QueryClientProvider>
+  )
+
+  await user.hover(screen.getByText('#1'))
+  expect(await screen.findByText('Channel Affinity')).toBeVisible()
+  expect(
+    screen.getByText(/Cache hit rate: 99\.8% \(85,888 \/ 86,089\)/)
+  ).toBeVisible()
 })
