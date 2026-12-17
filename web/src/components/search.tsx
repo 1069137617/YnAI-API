@@ -32,7 +32,8 @@ type SearchProps = {
 
 export function Search({ className = '', placeholder }: SearchProps) {
   const { t } = useTranslation()
-  const { setOpen } = useSearch()
+  const { setOpen, enabled } = useSearch()
+  if (!enabled) return null
   const resolvedPlaceholder = placeholder ?? t('Search')
   return (
     <Button

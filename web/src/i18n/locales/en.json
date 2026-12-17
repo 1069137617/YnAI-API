@@ -8092,7 +8092,7 @@
     "Back to documentation home": "Back to documentation home",
     "Documentation pagination": "Documentation pagination",
     "Top search": "Top search",
-    "Show the search box at the top of the documentation site.": "Show the search box at the top of the documentation site.",
-    "Built-in documentation site.": "Built-in documentation site."
+    "Built-in documentation site.": "Built-in documentation site.",
+    "Controls the site search entry and the documentation search box.": "Controls the site search entry and the documentation search box."
   }
 }

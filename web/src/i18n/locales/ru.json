@@ -8092,7 +8092,7 @@
     "Back to documentation home": "Вернуться на главную страницу документации",
     "Documentation pagination": "Навигация по страницам документации",
     "Top search": "Поиск вверху",
-    "Show the search box at the top of the documentation site.": "Показывать поле поиска в верхней части сайта документации.",
-    "Built-in documentation site.": "Встроенный сайт документации с руководствами и справочником API."
+    "Built-in documentation site.": "Встроенный сайт документации с руководствами и справочником API.",
+    "Controls the site search entry and the documentation search box.": "Управляет поиском на сайте и полем поиска в документации."
   }
 }

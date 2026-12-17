@@ -8092,7 +8092,7 @@
     "Back to documentation home": "ドキュメントのホームへ戻る",
     "Documentation pagination": "ドキュメントのページ移動",
     "Top search": "トップ検索",
-    "Show the search box at the top of the documentation site.": "ドキュメントサイトの上部に検索ボックスを表示します。",
-    "Built-in documentation site.": "使用ガイドと API リファレンスを含む組み込みドキュメントサイト。"
+    "Built-in documentation site.": "使用ガイドと API リファレンスを含む組み込みドキュメントサイト。",
+    "Controls the site search entry and the documentation search box.": "サイトの検索入口とドキュメントの検索ボックスをまとめて制御します。"
   }
 }

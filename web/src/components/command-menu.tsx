@@ -41,7 +41,7 @@ export function CommandMenu() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { setTheme } = useTheme()
-  const { open, setOpen } = useSearch()
+  const { open, setOpen, enabled } = useSearch()
   // Offer the same pages as the sidebar, so search never lists pages the
   // user's role or the sidebar settings hide.
   const { navGroups } = useSidebarView()
@@ -53,6 +53,8 @@ export function CommandMenu() {
     },
     [setOpen]
   )
+
+  if (!enabled) return null
 
   return (
     <CommandDialog modal open={open} onOpenChange={setOpen}>

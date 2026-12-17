@@ -40,13 +40,6 @@ For commercial licensing, please contact support@quantumnous.com
   border-bottom: var(--dsh-hairline-width) solid var(--ynl-hairline-soft);
 }
 
-.ynd-hero > .ynl-threads {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  opacity: 0.34;
-}
-
 .ynd-hero__grid {
   display: flex;
   justify-content: space-between;
@@ -673,6 +666,12 @@ For commercial licensing, please contact support@quantumnous.com
   border-left-color: var(--ynl-secondary);
   color: var(--ynl-ink);
   text-decoration: none;
+}
+
+.ynd-toc__link.is-active {
+  border-left-color: var(--ynl-ink);
+  color: var(--ynl-ink);
+  font-weight: 500;
 }
 
 .ynd-toc__top {

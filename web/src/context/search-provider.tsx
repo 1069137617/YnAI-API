@@ -20,6 +20,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 
 type SearchContextType = {
   open: boolean
+  enabled: boolean
   setOpen: React.Dispatch<React.SetStateAction<boolean>>
 }
 
@@ -27,12 +28,20 @@ const SearchContext = createContext<SearchContextType | null>(null)
 
 type SearchProviderProps = {
   children: React.ReactNode
+  /** 全局搜索开关关闭时同时屏蔽顶部入口与 Ctrl/⌘+K 快捷键。 */
+  enabled?: boolean
 }
 
-export function SearchProvider({ children }: SearchProviderProps) {
+export function SearchProvider(props: SearchProviderProps) {
+  const enabled = props.enabled ?? true
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
+    if (!enabled) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setOpen(false)
+      return
+    }
     const down = (e: KeyboardEvent) => {
       if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault()
@@ -41,11 +50,11 @@ export function SearchProvider({ children }: SearchProviderProps) {
     }
     document.addEventListener('keydown', down)
     return () => document.removeEventListener('keydown', down)
-  }, [])
+  }, [enabled])
 
   return (
-    <SearchContext.Provider value={{ open, setOpen }}>
-      {children}
+    <SearchContext.Provider value={{ open: enabled && open, setOpen, enabled }}>
+      {props.children}
     </SearchContext.Provider>
   )
 }

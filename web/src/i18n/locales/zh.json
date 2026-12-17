@@ -8092,7 +8092,7 @@
     "Back to documentation home": "返回文档首页",
     "Documentation pagination": "文档翻页",
     "Top search": "顶部搜索",
-    "Show the search box at the top of the documentation site.": "在文档站顶部显示搜索框。",
-    "Built-in documentation site.": "内置文档站，包含使用文档与接口文档。"
+    "Built-in documentation site.": "内置文档站，包含使用文档与接口文档。",
+    "Controls the site search entry and the documentation search box.": "统一控制站点搜索入口与文档站搜索框。"
   }
 }

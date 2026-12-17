@@ -8092,7 +8092,7 @@
     "Back to documentation home": "Quay lại trang chủ tài liệu",
     "Documentation pagination": "Phân trang tài liệu",
     "Top search": "Tìm kiếm đầu trang",
-    "Show the search box at the top of the documentation site.": "Hiển thị ô tìm kiếm ở đầu trang tài liệu.",
-    "Built-in documentation site.": "Trang tài liệu tích hợp với hướng dẫn sử dụng và tài liệu tham khảo API."
+    "Built-in documentation site.": "Trang tài liệu tích hợp với hướng dẫn sử dụng và tài liệu tham khảo API.",
+    "Controls the site search entry and the documentation search box.": "Điều khiển chung mục tìm kiếm của trang web và ô tìm kiếm tài liệu."
   }
 }

@@ -51,6 +51,7 @@ async function renderDocs(
   initialPath: string,
   headerModules?: Record<string, unknown>
 ) {
+  window.history.replaceState(null, '', '/docs')
   const rootRoute = createRootRoute()
   const docsIndexRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -152,6 +153,7 @@ describe('DocsSite', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: '用量与日志' })
     ).toBeInTheDocument()
+    expect(document.querySelector('.ynl-threads')).toBeNull()
     const sidebar = document.querySelector('.ynd-sidebar') as HTMLElement
     const nav = within(sidebar).getByRole('navigation', {
       name: 'Documentation navigation',
@@ -235,6 +237,28 @@ describe('DocsSite', () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole('search')).toBeNull()
     expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
+  it('点击页内目录标题时平滑定位并高亮对应小节', async () => {
+    const user = userEvent.setup()
+    await renderDocs('/docs/usage-logs')
+    const toc = screen.getByRole('complementary', { name: 'On this page' })
+    const link = within(toc).getByRole('link', {
+      name: '输入 Token 与缓存：Claude 的特别口径',
+    })
+    const target = document.querySelector('#section-2') as HTMLElement
+    const scrollSpy = vi.spyOn(target, 'scrollIntoView')
+
+    await user.click(link)
+
+    expect(scrollSpy).toHaveBeenCalledWith({
+      behavior: 'smooth',
+      block: 'start',
+    })
+    expect(link).toHaveClass('is-active')
+    expect(link).toHaveAttribute('aria-current', 'location')
+    expect(window.location.hash).toBe('#section-2')
+    scrollSpy.mockRestore()
   })
 
   it('未知 slug 显示未找到状态并可直接返回文档首页', async () => {

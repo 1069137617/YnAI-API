@@ -142,3 +142,34 @@ test('pages hidden in the sidebar settings stay out of search', async () => {
   expect(entries).not.toContain('Wallet')
   expect(entries).toContain('Profile')
 })
+
+test('全局搜索开关关闭时隐藏搜索入口并禁用快捷键', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'alice', role: ROLE.USER })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  client.setQueryData(STATUS_QUERY_KEY, { SidebarModulesAdmin: '' })
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <SearchProvider enabled={false}>
+          <Search />
+          <CommandMenu />
+        </SearchProvider>
+      ),
+    }),
+    history: createMemoryHistory({ initialEntries: ['/dashboard/overview'] }),
+  })
+  await router.load()
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+
+  expect(screen.queryByRole('button', { name: 'Search' })).toBeNull()
+  await userEvent.keyboard('{Control>}k{/Control}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+})

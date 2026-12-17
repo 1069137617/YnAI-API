@@ -178,7 +178,7 @@ export function HeaderNavigationSection({
       key: 'search',
       title: t('Top search'),
       description: t(
-        'Show the search box at the top of the documentation site.'
+        'Controls the site search entry and the documentation search box.'
       ),
     },
     {

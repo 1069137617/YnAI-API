@@ -8092,7 +8092,7 @@
     "Back to documentation home": "返回文件首頁",
     "Documentation pagination": "文件翻頁",
     "Top search": "頂部搜尋",
-    "Show the search box at the top of the documentation site.": "在文件站頂部顯示搜尋框。",
-    "Built-in documentation site.": "內建文件站，包含使用文件與介面文件。"
+    "Built-in documentation site.": "內建文件站，包含使用文件與介面文件。",
+    "Controls the site search entry and the documentation search box.": "統一控制站點搜尋入口與文件站搜尋框。"
   }
 }

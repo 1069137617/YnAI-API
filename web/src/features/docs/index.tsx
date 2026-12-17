@@ -18,13 +18,19 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight, Search } from 'lucide-react'
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type FormEvent,
+  type MouseEvent as ReactMouseEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PublicLayout } from '@/components/layout'
 import { Footer } from '@/components/layout/components/footer'
 import { Markdown } from '@/components/ui/markdown'
-import { ThreadsBackdrop } from '@/features/home/dsh/threads'
 import { useStatus } from '@/hooks/use-status'
 import { parseHeaderNavModulesFromStatus } from '@/lib/nav-modules'
 import { cn } from '@/lib/utils'
@@ -207,7 +213,7 @@ function DocsPager(props: { page: DocPage }) {
 /**
  * 内置文档站（/docs 与 /docs/$slug）。
  *
- * 沿用首页的 DSH 设计语言：根容器复用 .ynl 令牌与按钮，头图流动线条，
+ * 沿用首页的 DSH 设计语言：根容器复用 .ynl 令牌与按钮，文档页不带动效背景，
  * 正文区保持干净的底色与发丝分割线，桌面三栏（导航 / 文章 / 本页目录），
  * 小屏收成可折叠的文档目录。所有内容在构建期以 Markdown 原样嵌入。
  */
@@ -218,6 +224,7 @@ export function DocsSite(props: DocsSiteProps) {
     select: (state) => state.location.pathname,
   })
   const [query, setQuery] = useState('')
+  const [activeSectionId, setActiveSectionId] = useState<string | null>(null)
   const mobileMenuRef = useRef<HTMLDetailsElement>(null)
   const { status } = useStatus()
   const headerModules = useMemo(
@@ -239,6 +246,43 @@ export function DocsSite(props: DocsSiteProps) {
     if (mobileMenuRef.current) mobileMenuRef.current.open = false
   }, [pathname])
 
+  useEffect(() => {
+    if (!page || typeof IntersectionObserver === 'undefined') return
+    const targets = page.sections
+      .map((section) => document.querySelector<HTMLElement>(`#${section.id}`))
+      .filter((target): target is HTMLElement => target !== null)
+    if (targets.length === 0) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+        if (visible[0]) setActiveSectionId(visible[0].target.id)
+      },
+      { rootMargin: '-96px 0px -60% 0px', threshold: [0, 1] }
+    )
+    targets.forEach((target) => observer.observe(target))
+    return () => observer.disconnect()
+  }, [page])
+
+  const handleTocClick = (
+    event: ReactMouseEvent<HTMLAnchorElement>,
+    sectionId: string
+  ) => {
+    event.preventDefault()
+    const target = document.querySelector<HTMLElement>(`#${sectionId}`)
+    if (!target) return
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setActiveSectionId(sectionId)
+    window.history.replaceState(null, '', `#${sectionId}`)
+  }
+
+  const currentSectionId =
+    activeSectionId &&
+    page?.sections.some((section) => section.id === activeSectionId)
+      ? activeSectionId
+      : (page?.sections[0]?.id ?? null)
+
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const first = hits[0]
@@ -255,7 +299,6 @@ export function DocsSite(props: DocsSiteProps) {
     <PublicLayout showMainContainer={false}>
       <div className='ynl ynd'>
         <section className='ynd-hero' id='docs-top'>
-          <ThreadsBackdrop className='ynl-threads' />
           <div className='ynl__shell ynd-hero__grid'>
             <div className='ynd-hero__copy'>
               <span className='ynl-eyebrow'>{t('Documentation')}</span>
@@ -420,7 +463,14 @@ export function DocsSite(props: DocsSiteProps) {
                   <a
                     key={section.id}
                     href={`#${section.id}`}
-                    className='ynd-toc__link'
+                    className={cn(
+                      'ynd-toc__link',
+                      currentSectionId === section.id && 'is-active'
+                    )}
+                    aria-current={
+                      currentSectionId === section.id ? 'location' : undefined
+                    }
+                    onClick={(event) => handleTocClick(event, section.id)}
                   >
                     {section.title}
                   </a>

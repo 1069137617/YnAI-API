@@ -8092,7 +8092,7 @@
     "Back to documentation home": "Retour à la page d'accueil de la documentation",
     "Documentation pagination": "Pagination de la documentation",
     "Top search": "Recherche en haut",
-    "Show the search box at the top of the documentation site.": "Afficher le champ de recherche en haut du site de documentation.",
-    "Built-in documentation site.": "Site de documentation intégré avec guides d'utilisation et référence API."
+    "Built-in documentation site.": "Site de documentation intégré avec guides d'utilisation et référence API.",
+    "Controls the site search entry and the documentation search box.": "Contrôle l'entrée de recherche du site et le champ de recherche de la documentation."
   }
 }
