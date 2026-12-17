@@ -31,6 +31,7 @@ const translate = (key: string) => {
     'Model Square': '模型广场',
     Rankings: '排行榜',
     About: '关于',
+    Docs: '文档',
     'User Agreement': '用户协议',
     'Privacy Policy': '隐私政策',
   }
@@ -96,6 +97,19 @@ describe('documentTitleFor', () => {
         translate,
       })
     ).toBe('YnAI API')
+  })
+
+  it('文档首页与文档子页都带上“文档”前缀', () => {
+    expect(
+      documentTitleFor({ pathname: '/docs', systemName: 'YnAI API', translate })
+    ).toBe('文档 · YnAI API')
+    expect(
+      documentTitleFor({
+        pathname: '/docs/quickstart/',
+        systemName: 'YnAI API',
+        translate,
+      })
+    ).toBe('文档 · YnAI API')
   })
 
   it('站点名为空时不留下孤立分隔符', () => {

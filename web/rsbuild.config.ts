@@ -89,15 +89,20 @@ export default defineConfig(({ envMode }) => {
       buildCache: false,
     },
     tools: {
-      rspack: {
-        plugins: [
+      rspack: (config, { addRules }) => {
+        // 内置文档站的 Markdown 正文以 ?raw 原样导入，由页面自行按小节渲染。
+        addRules({
+          test: /\.md$/,
+          resourceQuery: /raw/,
+          type: 'asset/source',
+        })
+        config.plugins.push(
           tanstackRouter({
             target: 'react',
-            // Dev: avoid per-route async chunks (reduces white flash on navigation + faster HMR feedback).
-            // Prod: keep route-based code splitting.
+            // 开发环境不按路由拆包，减少白屏并加快热更新；生产环境保留路由级拆包。
             autoCodeSplitting: isProd,
-          }),
-        ],
+          })
+        )
       },
     },
   }

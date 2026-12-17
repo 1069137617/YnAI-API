@@ -240,6 +240,11 @@ var (
 	CriticalRateLimitNum            = 20
 	CriticalRateLimitDuration int64 = 20 * 60
 
+	// 登录与注册共用的独立限流，不与 auth refresh 等路径共享计数桶。
+	LoginRateLimitEnable         = true
+	LoginRateLimitNum            = 2
+	LoginRateLimitDuration int64 = 60
+
 	UploadRateLimitNum            = 10
 	UploadRateLimitDuration int64 = 60
 

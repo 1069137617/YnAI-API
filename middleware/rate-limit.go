@@ -194,6 +194,15 @@ func CriticalRateLimit() func(c *gin.Context) {
 	return defNext
 }
 
+// LoginRateLimit 限制同一 IP 的登录与注册及其登录验证子步骤，默认每分钟 2 次。
+// 使用独立计数桶，避免消耗 auth refresh 等其它路径共用的 CT 计数。
+func LoginRateLimit() func(c *gin.Context) {
+	if !common.LoginRateLimitEnable {
+		return defNext
+	}
+	return rateLimitFactory(common.LoginRateLimitNum, common.LoginRateLimitDuration, "LR")
+}
+
 func UserCriticalRateLimit(scope string) func(c *gin.Context) {
 	if !common.CriticalRateLimitEnable {
 		return defNext

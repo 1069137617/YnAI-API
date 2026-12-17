@@ -23,6 +23,7 @@ const PAGE_TITLE_KEYS: Record<string, string> = {
   '/pricing': 'Model Square',
   '/rankings': 'Rankings',
   '/about': 'About',
+  '/docs': 'Docs',
   '/user-agreement': 'User Agreement',
   '/privacy-policy': 'Privacy Policy',
 }
@@ -73,6 +74,10 @@ export function documentTitleFor(input: {
   const pageKey = PAGE_TITLE_KEYS[path]
   if (pageKey) {
     return joinTitle([input.translate(pageKey), input.systemName])
+  }
+  // 文档子页共享“文档”前缀，具体页面标题由文档站内部展示。
+  if (path.startsWith('/docs/')) {
+    return joinTitle([input.translate('Docs'), input.systemName])
   }
   const model = modelNameFromPath(path)
   if (model) {

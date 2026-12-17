@@ -290,3 +290,55 @@ func TestGlobalWebRateLimitCountsFrontendFilesInStaticBucket(t *testing.T) {
 		assert.Equal(t, "1", webCount)
 	})
 }
+
+func TestLoginRateLimitIsTwoPerMinuteAndSeparateFromCriticalBucket(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	previousRedisEnabled := common.RedisEnabled
+	previousLoginEnable := common.LoginRateLimitEnable
+	previousLoginNum := common.LoginRateLimitNum
+	previousLoginDuration := common.LoginRateLimitDuration
+	previousCriticalEnable := common.CriticalRateLimitEnable
+	previousCriticalNum := common.CriticalRateLimitNum
+	previousCriticalDuration := common.CriticalRateLimitDuration
+	t.Cleanup(func() {
+		common.RedisEnabled = previousRedisEnabled
+		common.LoginRateLimitEnable = previousLoginEnable
+		common.LoginRateLimitNum = previousLoginNum
+		common.LoginRateLimitDuration = previousLoginDuration
+		common.CriticalRateLimitEnable = previousCriticalEnable
+		common.CriticalRateLimitNum = previousCriticalNum
+		common.CriticalRateLimitDuration = previousCriticalDuration
+	})
+	common.RedisEnabled = false
+	common.LoginRateLimitEnable = true
+	common.LoginRateLimitNum = 2
+	common.LoginRateLimitDuration = 60
+	common.CriticalRateLimitEnable = true
+	common.CriticalRateLimitNum = 20
+	common.CriticalRateLimitDuration = 20 * 60
+
+	router := gin.New()
+	require.NoError(t, router.SetTrustedProxies(nil))
+	ok := func(c *gin.Context) { c.Status(http.StatusNoContent) }
+	router.POST("/login", LoginRateLimit(), ok)
+	router.POST("/register", LoginRateLimit(), ok)
+	router.POST("/refresh", CriticalRateLimit(), ok)
+
+	post := func(path string, remoteAddr string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, path, nil)
+		request.RemoteAddr = remoteAddr
+		router.ServeHTTP(recorder, request)
+		return recorder
+	}
+
+	remoteAddr := "203.0.113.88:12345"
+	assert.Equal(t, http.StatusNoContent, post("/login", remoteAddr).Code)
+	assert.Equal(t, http.StatusNoContent, post("/register", remoteAddr).Code)
+	limited := post("/login", remoteAddr)
+	assert.Equal(t, http.StatusTooManyRequests, limited.Code)
+	assert.Equal(t, "60", limited.Header().Get("Retry-After"))
+	// 登录/注册单独计数，同一 IP 的 refresh 不会被它们消耗到 429。
+	assert.Equal(t, http.StatusNoContent, post("/refresh", remoteAddr).Code)
+	assert.Equal(t, http.StatusNoContent, post("/login", "203.0.113.89:12345").Code)
+}

@@ -56,6 +56,7 @@ const headerNavSchema = z.object({
   rankingsEnabled: z.boolean(),
   rankingsRequireAuth: z.boolean(),
   docs: z.boolean(),
+  search: z.boolean(),
   about: z.boolean(),
 })
 
@@ -91,6 +92,10 @@ const toFormValues = (config: HeaderNavModulesConfig): HeaderNavFormValues => ({
       : Boolean(config.rankings.requireAuth),
   docs:
     config.docs === undefined ? HEADER_NAV_DEFAULT.docs : Boolean(config.docs),
+  search:
+    config.search === undefined
+      ? HEADER_NAV_DEFAULT.search
+      : Boolean(config.search),
   about:
     config.about === undefined
       ? HEADER_NAV_DEFAULT.about
@@ -120,6 +125,7 @@ export function HeaderNavigationSection({
       home: values.home,
       console: values.console,
       docs: values.docs,
+      search: values.search,
       about: values.about,
       pricing: {
         ...(config.pricing ?? HEADER_NAV_DEFAULT.pricing),
@@ -166,7 +172,14 @@ export function HeaderNavigationSection({
     {
       key: 'docs',
       title: t('Docs'),
-      description: t('Documentation or external knowledge base.'),
+      description: t('Built-in documentation site.'),
+    },
+    {
+      key: 'search',
+      title: t('Top search'),
+      description: t(
+        'Show the search box at the top of the documentation site.'
+      ),
     },
     {
       key: 'about',

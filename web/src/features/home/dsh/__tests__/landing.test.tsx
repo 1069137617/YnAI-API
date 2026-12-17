@@ -24,17 +24,17 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { render, screen, within } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 
 import { DshHome } from '../index'
 
-vi.mock('@/hooks/use-status', () => ({
-  useStatus: () => ({
-    status: { docs_link: 'https://docs.example.com' },
-  }),
-}))
-
-const STUB_PATHS = ['/sign-up', '/sign-in', '/pricing', '/dashboard'] as const
+const STUB_PATHS = [
+  '/sign-up',
+  '/sign-in',
+  '/pricing',
+  '/dashboard',
+  '/docs',
+] as const
 
 async function renderLanding(isAuthenticated: boolean) {
   const rootRoute = createRootRoute()
@@ -106,4 +106,13 @@ it('points signed-in visitors at the dashboard instead of sign-up', async () => 
   expect(
     dashboardLinks.every((link) => link.getAttribute('href') === '/dashboard')
   ).toBe(true)
+})
+
+it('points the Docs entry at the built-in documentation site', async () => {
+  const { hero } = await renderLanding(false)
+  const heroRegion = hero.closest('section') as HTMLElement
+
+  expect(
+    within(heroRegion).getByRole('link', { name: 'Docs' })
+  ).toHaveAttribute('href', '/docs')
 })

@@ -20,8 +20,6 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { useStatus } from '@/hooks/use-status'
-
 interface HeroProps {
   isAuthenticated: boolean
 }
@@ -35,9 +33,6 @@ interface HeroProps {
  */
 export function Hero(props: HeroProps) {
   const { t } = useTranslation()
-  const { status } = useStatus()
-  const docsUrl =
-    (status?.docs_link as string | undefined) || 'https://docs.newapi.pro'
 
   return (
     <section className='ynl-hero'>
@@ -78,14 +73,9 @@ export function Hero(props: HeroProps) {
                   </Link>
                 </>
               )}
-              <a
-                href={docsUrl}
-                target='_blank'
-                rel='noopener noreferrer'
-                className='ynl-btn ynl-btn--quiet'
-              >
+              <Link to='/docs' className='ynl-btn ynl-btn--quiet'>
                 {t('Docs')}
-              </a>
+              </Link>
             </div>
 
             <div className='ynl-hero__meta'>
